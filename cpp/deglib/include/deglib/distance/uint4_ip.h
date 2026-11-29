@@ -66,6 +66,16 @@ class InnerProductUint4_AVX512 {
     static constexpr bool HasSimd = has_flag(Mode, ResidualMode::Simd);
     static constexpr bool HasTail = has_flag(Mode, ResidualMode::Tail);
 
+    DEGLIB_TARGET_AVX512 inline static void acc_64_ip16(__m512i& sum16, const __m512i xx, const __m512i yy, const __m512i mask) noexcept {
+        const __m512i xx_lo = _mm512_and_si512(xx, mask);
+        const __m512i xx_hi = _mm512_and_si512(_mm512_srli_epi16(xx, 4), mask);
+        const __m512i yy_lo = _mm512_and_si512(yy, mask);
+        const __m512i yy_hi = _mm512_and_si512(_mm512_srli_epi16(yy, 4), mask);
+        // Both operands in [0, 15] <= 127, so signed multiplication with _mm512_maddubs_epi16 is exact.
+        sum16 = _mm512_add_epi16(sum16, _mm512_maddubs_epi16(xx_lo, yy_lo));
+        sum16 = _mm512_add_epi16(sum16, _mm512_maddubs_epi16(xx_hi, yy_hi));
+    }
+
   public:
     static constexpr const char* get_instruction() { return "AVX512"; }
 
@@ -77,60 +87,36 @@ class InnerProductUint4_AVX512 {
         const size_t num_bytes = (dim + 1) / 2;
         const uint8_t* last_full_byte = a + num_bytes;
 
-        __m512i sum512_1 = _mm512_setzero_si512();
-        __m512i sum512_2 = _mm512_setzero_si512();
+        __m512i sum32 = _mm512_setzero_si512();
+        __m512i sum16_1 = _mm512_setzero_si512();
+        __m512i sum16_2 = _mm512_setzero_si512();
         const __m512i mask = _mm512_set1_epi8(0x0F);
         const __m512i ones = _mm512_set1_epi16(1);
 
         if constexpr (HasDualSimd) {
             while (a + 127 < last_full_byte) {
-                __m512i xx1 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a));
-                __m512i yy1 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b));
-                __m512i xx1_lo = _mm512_and_si512(xx1, mask);
-                __m512i xx1_hi = _mm512_and_si512(_mm512_srli_epi16(xx1, 4), mask);
-                __m512i yy1_lo = _mm512_and_si512(yy1, mask);
-                __m512i yy1_hi = _mm512_and_si512(_mm512_srli_epi16(yy1, 4), mask);
-
-                // Both operands in [0, 15] <= 127, so signed multiplication with _mm512_maddubs_epi16 is exact!
-                __m512i prod1_lo = _mm512_maddubs_epi16(xx1_lo, yy1_lo);
-                __m512i prod1_hi = _mm512_maddubs_epi16(xx1_hi, yy1_hi);
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_lo, ones));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_hi, ones));
-
-                a += 64;
-                b += 64;
-
-                __m512i xx2 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a));
-                __m512i yy2 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b));
-                __m512i xx2_lo = _mm512_and_si512(xx2, mask);
-                __m512i xx2_hi = _mm512_and_si512(_mm512_srli_epi16(xx2, 4), mask);
-                __m512i yy2_lo = _mm512_and_si512(yy2, mask);
-                __m512i yy2_hi = _mm512_and_si512(_mm512_srli_epi16(yy2, 4), mask);
-
-                __m512i prod2_lo = _mm512_maddubs_epi16(xx2_lo, yy2_lo);
-                __m512i prod2_hi = _mm512_maddubs_epi16(xx2_hi, yy2_hi);
-                sum512_2 = _mm512_add_epi32(sum512_2, _mm512_madd_epi16(prod2_lo, ones));
-                sum512_2 = _mm512_add_epi32(sum512_2, _mm512_madd_epi16(prod2_hi, ones));
-
-                a += 64;
-                b += 64;
+                const uint8_t* chunk_end = std::min(last_full_byte - 127, a + 36 * 128);
+                while (a < chunk_end) {
+                    acc_64_ip16(sum16_1, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a)),
+                                _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b)), mask);
+                    acc_64_ip16(sum16_2, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a + 64)),
+                                _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b + 64)), mask);
+                    a += 128;
+                    b += 128;
+                }
+                if (a + 127 < last_full_byte) {
+                    sum32 = _mm512_add_epi32(sum32, _mm512_madd_epi16(sum16_1, ones));
+                    sum32 = _mm512_add_epi32(sum32, _mm512_madd_epi16(sum16_2, ones));
+                    sum16_1 = _mm512_setzero_si512();
+                    sum16_2 = _mm512_setzero_si512();
+                }
             }
         }
 
         if constexpr (HasSimd) {
             while (a + 63 < last_full_byte) {
-                __m512i xx1 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a));
-                __m512i yy1 = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b));
-                __m512i xx1_lo = _mm512_and_si512(xx1, mask);
-                __m512i xx1_hi = _mm512_and_si512(_mm512_srli_epi16(xx1, 4), mask);
-                __m512i yy1_lo = _mm512_and_si512(yy1, mask);
-                __m512i yy1_hi = _mm512_and_si512(_mm512_srli_epi16(yy1, 4), mask);
-
-                __m512i prod1_lo = _mm512_maddubs_epi16(xx1_lo, yy1_lo);
-                __m512i prod1_hi = _mm512_maddubs_epi16(xx1_hi, yy1_hi);
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_lo, ones));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_hi, ones));
-
+                acc_64_ip16(sum16_1, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a)),
+                            _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b)), mask);
                 a += 64;
                 b += 64;
             }
@@ -140,22 +126,13 @@ class InnerProductUint4_AVX512 {
             const ptrdiff_t rem = last_full_byte - a;
             if (rem > 0) {
                 const __mmask64 tail_mask = tail_mask::mask64(static_cast<size_t>(rem));
-                const __m512i xx1 = _mm512_maskz_loadu_epi8(tail_mask, a);
-                const __m512i yy1 = _mm512_maskz_loadu_epi8(tail_mask, b);
-                const __m512i xx1_lo = _mm512_and_si512(xx1, mask);
-                const __m512i xx1_hi = _mm512_and_si512(_mm512_srli_epi16(xx1, 4), mask);
-                const __m512i yy1_lo = _mm512_and_si512(yy1, mask);
-                const __m512i yy1_hi = _mm512_and_si512(_mm512_srli_epi16(yy1, 4), mask);
-
-                const __m512i prod1_lo = _mm512_maddubs_epi16(xx1_lo, yy1_lo);
-                const __m512i prod1_hi = _mm512_maddubs_epi16(xx1_hi, yy1_hi);
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_lo, ones));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(prod1_hi, ones));
+                acc_64_ip16(sum16_1, _mm512_maskz_loadu_epi8(tail_mask, a), _mm512_maskz_loadu_epi8(tail_mask, b), mask);
             }
         }
 
-        __m512i sum512 = _mm512_add_epi32(sum512_1, sum512_2);
-        return -static_cast<float>(uint4_ip_hsum512(sum512));
+        sum32 = _mm512_add_epi32(sum32, _mm512_madd_epi16(sum16_1, ones));
+        sum32 = _mm512_add_epi32(sum32, _mm512_madd_epi16(sum16_2, ones));
+        return -static_cast<float>(uint4_ip_hsum512(sum32));
     }
 };
 
@@ -164,6 +141,15 @@ class InnerProductUint4_AVX2 {
     static constexpr bool HasDualSimd = has_flag(Mode, ResidualMode::DualSimd);
     static constexpr bool HasSimd = has_flag(Mode, ResidualMode::Simd);
     static constexpr bool HasTail = has_flag(Mode, ResidualMode::Tail);
+
+    DEGLIB_TARGET_AVX2 inline static void acc_32_ip16(__m256i& sum16, const __m256i xx, const __m256i yy, const __m256i mask) noexcept {
+        const __m256i xx_lo = _mm256_and_si256(xx, mask);
+        const __m256i xx_hi = _mm256_and_si256(_mm256_srli_epi16(xx, 4), mask);
+        const __m256i yy_lo = _mm256_and_si256(yy, mask);
+        const __m256i yy_hi = _mm256_and_si256(_mm256_srli_epi16(yy, 4), mask);
+        sum16 = _mm256_add_epi16(sum16, _mm256_maddubs_epi16(xx_lo, yy_lo));
+        sum16 = _mm256_add_epi16(sum16, _mm256_maddubs_epi16(xx_hi, yy_hi));
+    }
 
   public:
     static constexpr const char* get_instruction() { return "AVX2"; }
@@ -176,59 +162,36 @@ class InnerProductUint4_AVX2 {
         const size_t num_bytes = (dim + 1) / 2;
         const uint8_t* last_full_byte = a + num_bytes;
 
-        __m256i sum256_1 = _mm256_setzero_si256();
-        __m256i sum256_2 = _mm256_setzero_si256();
+        __m256i sum32 = _mm256_setzero_si256();
+        __m256i sum16_1 = _mm256_setzero_si256();
+        __m256i sum16_2 = _mm256_setzero_si256();
         const __m256i mask = _mm256_set1_epi8(0x0F);
         const __m256i ones = _mm256_set1_epi16(1);
 
         if constexpr (HasDualSimd) {
             while (a + 63 < last_full_byte) {
-                __m256i xx1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i yy1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m256i xx1_lo = _mm256_and_si256(xx1, mask);
-                __m256i xx1_hi = _mm256_and_si256(_mm256_srli_epi16(xx1, 4), mask);
-                __m256i yy1_lo = _mm256_and_si256(yy1, mask);
-                __m256i yy1_hi = _mm256_and_si256(_mm256_srli_epi16(yy1, 4), mask);
-
-                __m256i prod1_lo = _mm256_maddubs_epi16(xx1_lo, yy1_lo);
-                __m256i prod1_hi = _mm256_maddubs_epi16(xx1_hi, yy1_hi);
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_lo, ones));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_hi, ones));
-
-                a += 32;
-                b += 32;
-
-                __m256i xx2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i yy2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m256i xx2_lo = _mm256_and_si256(xx2, mask);
-                __m256i xx2_hi = _mm256_and_si256(_mm256_srli_epi16(xx2, 4), mask);
-                __m256i yy2_lo = _mm256_and_si256(yy2, mask);
-                __m256i yy2_hi = _mm256_and_si256(_mm256_srli_epi16(yy2, 4), mask);
-
-                __m256i prod2_lo = _mm256_maddubs_epi16(xx2_lo, yy2_lo);
-                __m256i prod2_hi = _mm256_maddubs_epi16(xx2_hi, yy2_hi);
-                sum256_2 = _mm256_add_epi32(sum256_2, _mm256_madd_epi16(prod2_lo, ones));
-                sum256_2 = _mm256_add_epi32(sum256_2, _mm256_madd_epi16(prod2_hi, ones));
-
-                a += 32;
-                b += 32;
+                const uint8_t* chunk_end = std::min(last_full_byte - 63, a + 36 * 64);
+                while (a < chunk_end) {
+                    acc_32_ip16(sum16_1, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)),
+                                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b)), mask);
+                    acc_32_ip16(sum16_2, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + 32)),
+                                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + 32)), mask);
+                    a += 64;
+                    b += 64;
+                }
+                if (a + 63 < last_full_byte) {
+                    sum32 = _mm256_add_epi32(sum32, _mm256_madd_epi16(sum16_1, ones));
+                    sum32 = _mm256_add_epi32(sum32, _mm256_madd_epi16(sum16_2, ones));
+                    sum16_1 = _mm256_setzero_si256();
+                    sum16_2 = _mm256_setzero_si256();
+                }
             }
         }
 
         if constexpr (HasSimd) {
             while (a + 31 < last_full_byte) {
-                __m256i xx1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i yy1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m256i xx1_lo = _mm256_and_si256(xx1, mask);
-                __m256i xx1_hi = _mm256_and_si256(_mm256_srli_epi16(xx1, 4), mask);
-                __m256i yy1_lo = _mm256_and_si256(yy1, mask);
-                __m256i yy1_hi = _mm256_and_si256(_mm256_srli_epi16(yy1, 4), mask);
-
-                __m256i prod1_lo = _mm256_maddubs_epi16(xx1_lo, yy1_lo);
-                __m256i prod1_hi = _mm256_maddubs_epi16(xx1_hi, yy1_hi);
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_lo, ones));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_hi, ones));
-
+                acc_32_ip16(sum16_1, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)),
+                            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b)), mask);
                 a += 32;
                 b += 32;
             }
@@ -237,22 +200,14 @@ class InnerProductUint4_AVX2 {
         if constexpr (HasTail) {
             const ptrdiff_t rem = last_full_byte - a;
             if (rem > 0) {
-                const __m256i xx1 = tail_mask::load_tail_bytes_32(a, static_cast<size_t>(rem), num_bytes);
-                const __m256i yy1 = tail_mask::load_tail_bytes_32(b, static_cast<size_t>(rem), num_bytes);
-                const __m256i xx1_lo = _mm256_and_si256(xx1, mask);
-                const __m256i xx1_hi = _mm256_and_si256(_mm256_srli_epi16(xx1, 4), mask);
-                const __m256i yy1_lo = _mm256_and_si256(yy1, mask);
-                const __m256i yy1_hi = _mm256_and_si256(_mm256_srli_epi16(yy1, 4), mask);
-
-                const __m256i prod1_lo = _mm256_maddubs_epi16(xx1_lo, yy1_lo);
-                const __m256i prod1_hi = _mm256_maddubs_epi16(xx1_hi, yy1_hi);
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_lo, ones));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(prod1_hi, ones));
+                acc_32_ip16(sum16_1, tail_mask::load_tail_bytes_32(a, static_cast<size_t>(rem), num_bytes),
+                            tail_mask::load_tail_bytes_32(b, static_cast<size_t>(rem), num_bytes), mask);
             }
         }
 
-        __m256i sum256 = _mm256_add_epi32(sum256_1, sum256_2);
-        return -static_cast<float>(uint4_ip_hsum256(sum256));
+        sum32 = _mm256_add_epi32(sum32, _mm256_madd_epi16(sum16_1, ones));
+        sum32 = _mm256_add_epi32(sum32, _mm256_madd_epi16(sum16_2, ones));
+        return -static_cast<float>(uint4_ip_hsum256(sum32));
     }
 };
 

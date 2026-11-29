@@ -60,6 +60,11 @@ class L2Uint8_AVX512 {
     static constexpr bool HasSimd = has_flag(Mode, ResidualMode::Simd);
     static constexpr bool HasTail = has_flag(Mode, ResidualMode::Tail);
 
+    DEGLIB_TARGET_AVX512 inline static void acc_32(__m512i& sum, const __m256i v1, const __m256i v2) noexcept {
+        const __m512i diff = _mm512_sub_epi16(_mm512_cvtepu8_epi16(v1), _mm512_cvtepu8_epi16(v2));
+        sum = _mm512_add_epi32(sum, _mm512_madd_epi16(diff, diff));
+    }
+
   public:
     static constexpr const char* get_instruction() { return "AVX512"; }
 
@@ -74,27 +79,19 @@ class L2Uint8_AVX512 {
         __m512i sum512_2 = _mm512_setzero_si512();
         if constexpr (HasDualSimd) {
             while (a + 63 < last) {
-                __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m512i diff = _mm512_sub_epi16(_mm512_cvtepu8_epi16(v1), _mm512_cvtepu8_epi16(v2));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(diff, diff));
-                a += 32;
-                b += 32;
-                __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m512i diff2 = _mm512_sub_epi16(_mm512_cvtepu8_epi16(v3), _mm512_cvtepu8_epi16(v4));
-                sum512_2 = _mm512_add_epi32(sum512_2, _mm512_madd_epi16(diff2, diff2));
-                a += 32;
-                b += 32;
+                acc_32(sum512_1, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)),
+                       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b)));
+                acc_32(sum512_2, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + 32)),
+                       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + 32)));
+                a += 64;
+                b += 64;
             }
         }
 
         if constexpr (HasSimd) {
             while (a + 31 < last) {
-                __m256i q_raw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-                __m256i r_raw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));
-                __m512i diff = _mm512_sub_epi16(_mm512_cvtepu8_epi16(q_raw), _mm512_cvtepu8_epi16(r_raw));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(diff, diff));
+                acc_32(sum512_1, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)),
+                       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b)));
                 a += 32;
                 b += 32;
             }
@@ -104,10 +101,7 @@ class L2Uint8_AVX512 {
             const ptrdiff_t rem = last - a;
             if (rem > 0) {
                 const __mmask32 mask = tail_mask::mask32(static_cast<size_t>(rem));
-                const __m256i q_raw = _mm256_maskz_loadu_epi8(mask, a);
-                const __m256i r_raw = _mm256_maskz_loadu_epi8(mask, b);
-                const __m512i diff = _mm512_sub_epi16(_mm512_cvtepu8_epi16(q_raw), _mm512_cvtepu8_epi16(r_raw));
-                sum512_1 = _mm512_add_epi32(sum512_1, _mm512_madd_epi16(diff, diff));
+                acc_32(sum512_1, _mm256_maskz_loadu_epi8(mask, a), _mm256_maskz_loadu_epi8(mask, b));
             }
         }
 
@@ -123,6 +117,11 @@ class L2Uint8_AVX2 {
     static constexpr bool HasSimd = has_flag(Mode, ResidualMode::Simd);
     static constexpr bool HasTail = has_flag(Mode, ResidualMode::Tail);
 
+    DEGLIB_TARGET_AVX2 inline static void acc_16(__m256i& sum, const __m128i v1, const __m128i v2) noexcept {
+        const __m256i diff = _mm256_sub_epi16(_mm256_cvtepu8_epi16(v1), _mm256_cvtepu8_epi16(v2));
+        sum = _mm256_add_epi32(sum, _mm256_madd_epi16(diff, diff));
+    }
+
   public:
     static constexpr const char* get_instruction() { return "AVX2"; }
     DEGLIB_TARGET_AVX2 inline static float compare(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
@@ -136,26 +135,18 @@ class L2Uint8_AVX2 {
         __m256i sum256_2 = _mm256_setzero_si256();
         if constexpr (HasDualSimd) {
             while (a + 31 < last) {
-                __m128i v1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a));
-                __m128i v2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b));
-                __m256i diff = _mm256_sub_epi16(_mm256_cvtepu8_epi16(v1), _mm256_cvtepu8_epi16(v2));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(diff, diff));
-                a += 16;
-                b += 16;
-                __m128i v3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a));
-                __m128i v4 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b));
-                __m256i diff2 = _mm256_sub_epi16(_mm256_cvtepu8_epi16(v3), _mm256_cvtepu8_epi16(v4));
-                sum256_2 = _mm256_add_epi32(sum256_2, _mm256_madd_epi16(diff2, diff2));
-                a += 16;
-                b += 16;
+                acc_16(sum256_1, _mm_loadu_si128(reinterpret_cast<const __m128i*>(a)),
+                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(b)));
+                acc_16(sum256_2, _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + 16)),
+                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + 16)));
+                a += 32;
+                b += 32;
             }
         }
         if constexpr (HasSimd) {
             while (a + 15 < last) {
-                __m128i v1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a));
-                __m128i v2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b));
-                __m256i diff = _mm256_sub_epi16(_mm256_cvtepu8_epi16(v1), _mm256_cvtepu8_epi16(v2));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(diff, diff));
+                acc_16(sum256_1, _mm_loadu_si128(reinterpret_cast<const __m128i*>(a)),
+                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(b)));
                 a += 16;
                 b += 16;
             }
@@ -164,10 +155,8 @@ class L2Uint8_AVX2 {
         if constexpr (HasTail) {
             const ptrdiff_t rem = last - a;
             if (rem > 0) {
-                const __m128i v1 = tail_mask::load_tail_bytes_16(a, static_cast<size_t>(rem), size);
-                const __m128i v2 = tail_mask::load_tail_bytes_16(b, static_cast<size_t>(rem), size);
-                const __m256i diff = _mm256_sub_epi16(_mm256_cvtepu8_epi16(v1), _mm256_cvtepu8_epi16(v2));
-                sum256_1 = _mm256_add_epi32(sum256_1, _mm256_madd_epi16(diff, diff));
+                acc_16(sum256_1, tail_mask::load_tail_bytes_16(a, static_cast<size_t>(rem), size),
+                       tail_mask::load_tail_bytes_16(b, static_cast<size_t>(rem), size));
             }
         }
 
