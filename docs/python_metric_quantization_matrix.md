@@ -164,4 +164,4 @@ In `cpp/deglib/include/deglib/transformation.h` (`make_quantizer_pipeline` / `de
 4. **`deglib.load_graph(path)`:**  
    High-level loader returning an immutable `ReadOnlyGraph` (`deglib.graph.load_readonly_graph`). Use `deglib.graph.load_dynamic_graph` or `deglib.graph.load_mutable_graph` when you need a mutable graph backend.
 5. **Explicit L1 metrics:**  
-   `Metric.Uint4_L1` (4-bit packed unsigned L1 / Manhattan distance, selectable via `Metric.resolve("uint4", "l1")` or `Metric.Uint4_L1`) uses `ScalarQuantizerUint4` (`TAG_SQU4`) when calibrated from `FP32` inputs.
+   `Metric.Uint4_L1` (4-bit packed unsigned L1 / Manhattan distance, selectable via `Metric.resolve("uint4", "l1")` or `Metric.Uint4_L1`) uses `ScalarQuantizerUint4` (`TAG_SQU4`), and `Metric.Uint8_L1` (8-bit unsigned L1 using `vpsadbw`, selectable via `Metric.resolve("uint8", "l1")` or `Metric.Uint8_L1`) uses `ScalarQuantizerUint8` (`TAG_SQU8`) when calibrated from `FP32` inputs.

@@ -19,6 +19,7 @@
 #include "deglib/distance/fp32_ip.h"
 #include "deglib/distance/fp32_l2.h"
 #include "deglib/distance/uint8_ip.h"
+#include "deglib/distance/uint8_l1.h"
 #include "deglib/distance/uint8_l2.h"
 #include "deglib/distance/int8_ip.h"
 #include "deglib/distance/int8_l2.h"
@@ -41,6 +42,7 @@ enum class MetricType : uint8_t {
     FP32_InnerProduct = static_cast<uint8_t>(MetricDataType::FP32) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),    // 0x02
     Uint8_L2 = static_cast<uint8_t>(MetricDataType::Uint8) | static_cast<uint8_t>(MetricDistanceKind::L2),                      // 0x11
     Uint8_InnerProduct = static_cast<uint8_t>(MetricDataType::Uint8) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),  // 0x12
+    Uint8_L1 = static_cast<uint8_t>(MetricDataType::Uint8) | static_cast<uint8_t>(MetricDistanceKind::L1),                      // 0x14
     FP16_L2 = static_cast<uint8_t>(MetricDataType::FP16) | static_cast<uint8_t>(MetricDistanceKind::L2),                        // 0x21
     FP16_InnerProduct = static_cast<uint8_t>(MetricDataType::FP16) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),    // 0x22
     EVP_InnerProduct = static_cast<uint8_t>(MetricDataType::EVP) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),      // 0x32
@@ -71,6 +73,7 @@ struct Metric {
     static constexpr MetricType FP32_InnerProduct = MetricType::FP32_InnerProduct;
     static constexpr MetricType Uint8_L2 = MetricType::Uint8_L2;
     static constexpr MetricType Uint8_InnerProduct = MetricType::Uint8_InnerProduct;
+    static constexpr MetricType Uint8_L1 = MetricType::Uint8_L1;
     static constexpr MetricType FP16_L2 = MetricType::FP16_L2;
     static constexpr MetricType FP16_InnerProduct = MetricType::FP16_InnerProduct;
     static constexpr MetricType EVP_InnerProduct = MetricType::EVP_InnerProduct;
@@ -303,6 +306,8 @@ class FloatSpace {
                 return detail::to_kernel(deglib::distances::fp16_ip::select_dist(dim, instruction));
             case Metric::Uint8_L2:
                 return detail::to_kernel(deglib::distances::uint8_l2::select_dist(dim, instruction));
+            case Metric::Uint8_L1:
+                return detail::to_kernel(deglib::distances::uint8_l1::select_dist(dim, instruction));
             case Metric::Uint8_InnerProduct:
                 return detail::to_kernel(deglib::distances::uint8_ip::select_dist(dim, instruction));
             case Metric::EVP_InnerProduct:

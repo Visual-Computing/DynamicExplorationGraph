@@ -26,6 +26,7 @@ def _metric_data_size(metric: "Metric", dim: int) -> int:
     if m in (
         Metric.Uint8_L2,
         Metric.Uint8_InnerProduct,
+        Metric.Uint8_L1,
         Metric.Int8_L2,
         Metric.Int8_InnerProduct,
         Metric.Uint7_L2,
@@ -61,6 +62,7 @@ def _metric_dtype(metric: "Metric") -> np.dtype:
     if m in (
         Metric.Uint8_L2,
         Metric.Uint8_InnerProduct,
+        Metric.Uint8_L1,
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
         Metric.Uint4_L1,
@@ -135,6 +137,7 @@ class Metric(enum.IntEnum, metaclass=_MetricMeta):
     FP32_InnerProduct = cpp_distances.Metric.FP32_InnerProduct
     Uint8_L2 = cpp_distances.Metric.Uint8_L2
     Uint8_InnerProduct = cpp_distances.Metric.Uint8_InnerProduct
+    Uint8_L1 = cpp_distances.Metric.Uint8_L1
     FP16_L2 = cpp_distances.Metric.FP16_L2
     FP16_InnerProduct = cpp_distances.Metric.FP16_InnerProduct
     EVP_InnerProduct = cpp_distances.Metric.EVP_InnerProduct

@@ -846,5 +846,17 @@ TEST(DeglibDistancesL1, Uint4L1_MatchesScalarAcrossDimsAndISAs) {
             EXPECT_FLOAT_EQ(sp_u4.get_dist_func()(a_packed.data(), b_packed.data(), sp_u4.get_dist_func_param()), expected)
                 << "Uint4_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
         }
+
+        std::vector<uint8_t> a_u8(dim), b_u8(dim);
+        for (size_t i = 0; i < dim; ++i) {
+            a_u8[i] = static_cast<uint8_t>((i * 29 + 7) & 0xFF);
+            b_u8[i] = static_cast<uint8_t>((i * 43 + 13) & 0xFF);
+        }
+        const float expected_u8 = deglib::distances::uint8_l1::L1Uint8::compare(a_u8.data(), b_u8.data(), &dim);
+        for (const auto isa : {deglib::cpu::InstructionSet::Scalar, deglib::cpu::InstructionSet::AVX2, deglib::cpu::InstructionSet::AVX512}) {
+            const deglib::distances::FloatSpace sp_u8(dim, deglib::distances::Metric::Uint8_L1, isa);
+            EXPECT_FLOAT_EQ(sp_u8.get_dist_func()(a_u8.data(), b_u8.data(), sp_u8.get_dist_func_param()), expected_u8)
+                << "Uint8_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
+        }
     }
 }
