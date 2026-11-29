@@ -49,11 +49,11 @@ TEST(ReadOnlyGraphTest, BuildsInt8GraphWithNativeL2Metric) {
         }
     }
 
-    deglib::distances::FloatSpace space(dim, deglib::distances::Metric::Int8_L2);
+    deglib::distances::FloatSpace space(dim, deglib::distances::Metric::Uint8_L2);
     auto graph = deglib::create_random_graph(std::as_bytes(std::span(features)).data(), n, k, space, 42);
 
     EXPECT_EQ(graph.size(), n);
-    EXPECT_EQ(graph.getFeatureSpace().metric().value, deglib::distances::MetricType::Int8_L2);
+    EXPECT_EQ(graph.getFeatureSpace().metric().value, deglib::distances::MetricType::Uint8_L2);
 
     const auto res = graph.search_ef(std::span<const int8_t>(features.data(), dim), 1, 32);
     ASSERT_FALSE(res.empty());

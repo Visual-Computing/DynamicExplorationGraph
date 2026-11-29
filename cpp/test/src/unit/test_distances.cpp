@@ -475,25 +475,6 @@ TEST(DeglibDistanceSelection, Int8_IP_SelectDist) {
 #endif
 }
 
-TEST(DeglibDistanceSelection, Int8_L2_SelectDist) {
-#if defined(DEGLIB_X86)
-    if (deglib::cpu::has_avx512()) {
-        EXPECT_TRUE(
-            std::holds_alternative<deglib::distances::int8_l2::L2Int8_AVX512<ResidualMode::DualOnly>>(
-                deglib::distances::int8_l2::select_dist(128, deglib::cpu::InstructionSet::AVX512)
-            )
-        );
-    }
-    if (deglib::cpu::has_avx2()) {
-        EXPECT_TRUE(
-            std::holds_alternative<deglib::distances::int8_l2::L2Int8_AVX2<ResidualMode::DualOnly>>(
-                deglib::distances::int8_l2::select_dist(64, deglib::cpu::InstructionSet::AVX2)
-            )
-        );
-    }
-#endif
-}
-
 TEST(DeglibDistanceSelection, VNNIFallbackAcrossAllMetrics) {
 #if defined(DEGLIB_X86)
     // If VNNI is requested on a metric that has no dedicated VNNI kernel,
@@ -522,11 +503,6 @@ TEST(DeglibDistanceSelection, VNNIFallbackAcrossAllMetrics) {
         EXPECT_TRUE(
             std::holds_alternative<deglib::distances::uint8_l2::L2Uint8_AVX512<ResidualMode::Full>>(
                 deglib::distances::uint8_l2::select_dist(127, deglib::cpu::InstructionSet::AVX512_VNNI)
-            )
-        );
-        EXPECT_TRUE(
-            std::holds_alternative<deglib::distances::int8_l2::L2Int8_AVX512<ResidualMode::Full>>(
-                deglib::distances::int8_l2::select_dist(127, deglib::cpu::InstructionSet::AVX512_VNNI)
             )
         );
         if (deglib::cpu::has_avx512_vpopcntdq()) {
@@ -567,11 +543,6 @@ TEST(DeglibDistanceSelection, VNNIFallbackAcrossAllMetrics) {
         EXPECT_TRUE(
             std::holds_alternative<deglib::distances::uint8_l2::L2Uint8_AVX2<ResidualMode::Full>>(
                 deglib::distances::uint8_l2::select_dist(127, deglib::cpu::InstructionSet::AVX2_VNNI)
-            )
-        );
-        EXPECT_TRUE(
-            std::holds_alternative<deglib::distances::int8_l2::L2Int8_AVX2<ResidualMode::Full>>(
-                deglib::distances::int8_l2::select_dist(127, deglib::cpu::InstructionSet::AVX2_VNNI)
             )
         );
         EXPECT_TRUE(
@@ -682,13 +653,6 @@ inline void fill_metric_test_buffer(const deglib::distances::Metric metric, cons
             }
             break;
         }
-        case Metric::Int8_L2: {
-            auto* p = reinterpret_cast<int8_t*>(buf.data());
-            for (size_t i = 0; i < dim; ++i) {
-                p[i] = static_cast<int8_t>(static_cast<int>((i * 53 + seed * 29 + 3) % 256) - 128);
-            }
-            break;
-        }
         case Metric::Uint8_L2:
         case Metric::Uint8_InnerProduct: {
             for (size_t i = 0; i < dim; ++i) {
@@ -716,7 +680,6 @@ inline void fill_metric_test_buffer(const deglib::distances::Metric metric, cons
             }
             break;
         }
-        case Metric::Int4_L2:
         case Metric::Int4_InnerProduct: {
             // High nibble of final byte for odd dim remains 0x0 per zero-padded packing contract.
             for (size_t i = 0; i < dim; ++i) {
@@ -762,10 +725,10 @@ TEST(DeglibDistances, AllMetricsMaskedTailMatchesScalar) {
     if (deglib::cpu::has_avx2()) isas.push_back(InstructionSet::AVX2);
     if (isas.empty()) GTEST_SKIP() << "No SIMD ISA supported on host";
 
-    constexpr std::array<Metric, 15> metrics = {
-        Metric::FP32_L2,  Metric::FP32_InnerProduct,  Metric::FP16_L2,          Metric::FP16_InnerProduct,  Metric::Int8_L2,  Metric::Int8_InnerProduct,
-        Metric::Uint8_L2, Metric::Uint8_InnerProduct, Metric::Uint7_L2,         Metric::Uint7_InnerProduct, Metric::Uint4_L2, Metric::Uint4_InnerProduct,
-        Metric::Int4_L2,  Metric::Int4_InnerProduct,  Metric::EVP_InnerProduct,
+    constexpr std::array<Metric, 13> metrics = {
+        Metric::FP32_L2,  Metric::FP32_InnerProduct,  Metric::FP16_L2,          Metric::FP16_InnerProduct,  Metric::Int8_InnerProduct,
+        Metric::Uint8_L2, Metric::Uint8_InnerProduct, Metric::Uint7_L2,         Metric::Uint7_InnerProduct, Metric::Uint4_L2,
+        Metric::Uint4_InnerProduct, Metric::Int4_InnerProduct, Metric::EVP_InnerProduct,
     };
 
     constexpr std::array<size_t, 39> dims = {
@@ -802,31 +765,30 @@ TEST(DeglibDistances, AllMetricsMaskedTailMatchesScalar) {
             }
         }
     }
-
-    // Verify specialized Optimal Int8 L2 kernels directly across all dims.
-    for (const size_t dim : dims) {
-        std::vector<int8_t> a_opt(dim), b_opt(dim);
-        for (size_t i = 0; i < dim; ++i) {
-            a_opt[i] = static_cast<int8_t>(static_cast<int>((i * 53 + 17) % 256) - 128);
-            b_opt[i] = static_cast<int8_t>(static_cast<int>((i * 71 + 43) % 256) - 128);
-        }
-        const float expected_opt = deglib::distances::int8_l2::L2Int8::compare(a_opt.data(), b_opt.data(), &dim);
-
-        if (deglib::cpu::has_avx512()) {
-            EXPECT_FLOAT_EQ(deglib::distances::int8_l2::L2Int8_AVX512_Optimal<ResidualMode::Full>::compare(a_opt.data(), b_opt.data(), &dim), expected_opt)
-                << "AVX512_Optimal dim=" << dim;
-        }
-        if (deglib::cpu::has_avx2()) {
-            EXPECT_FLOAT_EQ(deglib::distances::int8_l2::L2Int8_AVX2_Optimal<ResidualMode::Full>::compare(a_opt.data(), b_opt.data(), &dim), expected_opt)
-                << "AVX2_Optimal dim=" << dim;
-        }
-    }
 #endif
 }
 
-TEST(DeglibDistancesL1, Uint4L1_MatchesScalarAcrossDimsAndISAs) {
+TEST(DeglibDistancesL1, Uint4L1_And_Uint8L1_MatchScalarAcrossDimsAndISAs) {
+    std::vector<deglib::cpu::InstructionSet> isas = {deglib::cpu::InstructionSet::Scalar};
+#if defined(DEGLIB_X86)
+    if (deglib::cpu::has_avx2()) isas.push_back(deglib::cpu::InstructionSet::AVX2);
+    if (deglib::cpu::has_avx512()) isas.push_back(deglib::cpu::InstructionSet::AVX512);
+#endif
+
     const std::vector<size_t> dims = {1, 7, 15, 64, 127, 128, 255, 384, 512, 768, 1024, 1369, 2048};
     for (const size_t dim : dims) {
+        std::vector<uint8_t> a_u8(dim), b_u8(dim);
+        for (size_t i = 0; i < dim; ++i) {
+            a_u8[i] = static_cast<uint8_t>((i * 29 + 7) & 0xFF);
+            b_u8[i] = static_cast<uint8_t>((i * 43 + 13) & 0xFF);
+        }
+        const float expected_u8 = deglib::distances::uint8_l1::L1Uint8::compare(a_u8.data(), b_u8.data(), &dim);
+        for (const auto isa : isas) {
+            const deglib::distances::FloatSpace sp_u8(dim, deglib::distances::Metric::Uint8_L1, isa);
+            EXPECT_FLOAT_EQ(sp_u8.get_dist_func()(a_u8.data(), b_u8.data(), sp_u8.get_dist_func_param()), expected_u8)
+                << "Uint8_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
+        }
+
         const size_t packed_bytes = (dim + 1) / 2;
         std::vector<uint8_t> a_packed(packed_bytes, 0), b_packed(packed_bytes, 0);
         for (size_t i = 0; i < dim; ++i) {
@@ -840,23 +802,12 @@ TEST(DeglibDistancesL1, Uint4L1_MatchesScalarAcrossDimsAndISAs) {
                 b_packed[i >> 1] |= vb;
             }
         }
+
         const float expected = deglib::distances::uint4_l1::L1Uint4::compare(a_packed.data(), b_packed.data(), &dim);
-        for (const auto isa : {deglib::cpu::InstructionSet::Scalar, deglib::cpu::InstructionSet::AVX2, deglib::cpu::InstructionSet::AVX512}) {
+        for (const auto isa : isas) {
             const deglib::distances::FloatSpace sp_u4(dim, deglib::distances::Metric::Uint4_L1, isa);
             EXPECT_FLOAT_EQ(sp_u4.get_dist_func()(a_packed.data(), b_packed.data(), sp_u4.get_dist_func_param()), expected)
                 << "Uint4_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
-        }
-
-        std::vector<uint8_t> a_u8(dim), b_u8(dim);
-        for (size_t i = 0; i < dim; ++i) {
-            a_u8[i] = static_cast<uint8_t>((i * 29 + 7) & 0xFF);
-            b_u8[i] = static_cast<uint8_t>((i * 43 + 13) & 0xFF);
-        }
-        const float expected_u8 = deglib::distances::uint8_l1::L1Uint8::compare(a_u8.data(), b_u8.data(), &dim);
-        for (const auto isa : {deglib::cpu::InstructionSet::Scalar, deglib::cpu::InstructionSet::AVX2, deglib::cpu::InstructionSet::AVX512}) {
-            const deglib::distances::FloatSpace sp_u8(dim, deglib::distances::Metric::Uint8_L1, isa);
-            EXPECT_FLOAT_EQ(sp_u8.get_dist_func()(a_u8.data(), b_u8.data(), sp_u8.get_dist_func_param()), expected_u8)
-                << "Uint8_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
         }
     }
 }

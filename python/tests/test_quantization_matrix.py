@@ -122,7 +122,7 @@ class TestBuildMatrix:
                 assert g.get_metric() == _expected_fp_metric(metric_in, np.float32)
             assert g.get_dim() == 32
 
-    @pytest.mark.parametrize("explicit_l2", [Metric.Uint7_L2, Metric.Int8_L2, Metric.Uint4_L2])
+    @pytest.mark.parametrize("explicit_l2", [Metric.Uint7_L2, Metric.Uint8_L2, Metric.Uint4_L2])
     def test_build_ip_with_explicit_l2_raises(self, explicit_l2):
         x = _make_vectors(64, 32, normalized=False, dtype=np.float32)
         with pytest.raises(ValueError, match="Cannot use L2 compress metric"):
@@ -217,7 +217,6 @@ class TestCompressAndSearcherMatrix:
             ("ip_unnorm_fp32", "2bit", {Metric.EVP_InnerProduct}, 32, False, False),
             ("ip_unnorm_fp32", "evp", {Metric.EVP_InnerProduct}, 32, False, False),
             ("ip_unnorm_fp32", Metric.Uint7_L2, {Metric.Uint7_L2}, 33, True, False),
-            ("ip_unnorm_fp32", Metric.Int8_L2, {Metric.Int8_L2}, 33, True, False),
             ("ip_unnorm_fp32", Metric.Uint4_L2, {Metric.Uint4_L2}, 33, True, False),
             ("ip_unnorm_fp32", Metric.Uint8_L2, {Metric.Uint8_L2}, 33, True, False),
             ("ip_unnorm_fp16", "16bit", {Metric.FP16_InnerProduct}, 33, True, False),

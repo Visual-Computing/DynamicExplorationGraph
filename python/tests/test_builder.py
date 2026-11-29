@@ -391,17 +391,17 @@ class TestBuildFunction:
         idx = g_evp.search(unit[0], k=5, eps_or_ef=0.2).indices
         assert len(idx) == 5
 
-        g_int8 = deglib.build(
+        g_uint8 = deglib.build(
             raw,
-            metric="Int8_L2",
+            metric="Uint8_L2",
             edges_per_vertex=16,
             extend_k=16,
             optimize=True,
             threads=1,
         ).to_readonly()
-        assert isinstance(g_int8, deglib.DynamicExplorationGraph)
-        assert not g_int8.is_mutable()
-        assert g_int8.size() == 80
-        assert g_int8.get_metric() == Metric.Int8_L2
-        idx2 = g_int8.search(raw[3], k=5, eps_or_ef=0.2).indices
+        assert isinstance(g_uint8, deglib.DynamicExplorationGraph)
+        assert not g_uint8.is_mutable()
+        assert g_uint8.size() == 80
+        assert g_uint8.get_metric() == Metric.Uint8_L2
+        idx2 = g_uint8.search(raw[3], k=5, eps_or_ef=0.2).indices
         assert len(idx2) == 5

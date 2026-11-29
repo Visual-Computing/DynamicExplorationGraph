@@ -484,12 +484,12 @@ class TestCompressRerankerSearcher:
     def test_build_invalid_inputs_raise(self):
         rng = np.random.default_rng(18)
         x_f32 = rng.normal(size=(32, 16)).astype(np.float32)
-        x_i8 = rng.integers(-64, 64, size=(32, 16), dtype=np.int8)
+        x_u8 = rng.integers(0, 128, size=(32, 16), dtype=np.uint8)
 
         with pytest.raises(ValueError):
-            deglib.build(x_i8, metric=Metric.Int8_L2, compress="8bit", threads=1)
+            deglib.build(x_u8, metric=Metric.Uint8_L2, compress="8bit", threads=1)
         with pytest.raises(ValueError):
-            deglib.build(x_i8, metric=Metric.Int8_L2, presort=True, threads=1)
+            deglib.build(x_u8, metric=Metric.Uint8_L2, presort=True, threads=1)
         with pytest.raises(ValueError):
             deglib.build(x_f32, labels=np.arange(10, dtype=np.uint32), threads=1)
         with pytest.raises(TypeError):
@@ -502,7 +502,7 @@ class TestCompressRerankerSearcher:
             deglib.build(x_f32, metric="l2", compress="unknown_compress", threads=1)
 
     @pytest.mark.parametrize("src_kind", ["fp32_l2", "fp16_l2", "fp32_ip_unit", "fp32_ip_mips", "fp16_ip_mips"])
-    @pytest.mark.parametrize("target", ["16bit", "8bit", "auto", "4bit", "2bit", "evp", Metric.Uint7_L2, Metric.Int8_L2])
+    @pytest.mark.parametrize("target", ["16bit", "8bit", "auto", "4bit", "2bit", "evp", Metric.Uint7_L2, Metric.Uint8_L2])
     def test_compress_full_matrix_preserves_mutability(self, src_kind, target):
         rng = np.random.default_rng(19)
         raw = rng.normal(size=(48, 32)).astype(np.float32)

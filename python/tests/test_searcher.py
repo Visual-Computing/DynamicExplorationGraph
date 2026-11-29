@@ -74,10 +74,10 @@ def test_searcher_quantized_int8_with_rerank():
     # 1. Base graph in FP32
     graph = deglib.build(data, edges_per_vertex=16, metric=Metric.FP32_L2, presort=False, optimize=False)
 
-    # 2. INT8 Quantization
-    quantizer = deglib.transformation.make_scalar_quantizer_int8(data)
-    int8_data = quantizer.transform_database(data)
-    ro_graph = graph.with_features(int8_data, metric=Metric.Int8_L2, transformations=[quantizer])
+    # 2. UINT8 Quantization
+    quantizer = deglib.transformation.make_scalar_quantizer_uint8(data)
+    uint8_data = quantizer.transform_database(data)
+    ro_graph = graph.with_features(uint8_data, metric=Metric.Uint8_L2, transformations=[quantizer])
 
     # 3. Refine features in FP16 with calibrated ScalarQuantizerFP16
     fp16_quantizer = deglib.transformation.make_scalar_quantizer_fp16(data)
@@ -120,9 +120,9 @@ def test_searcher_quantized_int8_optimize_without_reranker():
     data = np.random.randn(n, dim).astype(np.float32)
 
     graph = deglib.build(data, edges_per_vertex=16, metric=Metric.FP32_L2, optimize=False)
-    quantizer = deglib.transformation.make_scalar_quantizer_int8(data)
-    int8_data = quantizer.transform_database(data)
-    ro_graph = graph.with_features(int8_data, metric=Metric.Int8_L2, transformations=[quantizer])
+    quantizer = deglib.transformation.make_scalar_quantizer_uint8(data)
+    uint8_data = quantizer.transform_database(data)
+    ro_graph = graph.with_features(uint8_data, metric=Metric.Uint8_L2, transformations=[quantizer])
 
     searcher = ro_graph.to_searcher()
     searcher.optimize(n_clusters=16, n_iter=3, sample_size=0)
@@ -199,9 +199,9 @@ def test_searcher_quantized_without_reranker():
 
     graph = deglib.build(data, edges_per_vertex=16, metric=Metric.FP32_L2, optimize=False)
 
-    quantizer = deglib.transformation.make_scalar_quantizer_int8(data)
-    int8_data = quantizer.transform_database(data)
-    ro_graph = graph.with_features(int8_data, metric=Metric.Int8_L2, transformations=[quantizer])
+    quantizer = deglib.transformation.make_scalar_quantizer_uint8(data)
+    uint8_data = quantizer.transform_database(data)
+    ro_graph = graph.with_features(uint8_data, metric=Metric.Uint8_L2, transformations=[quantizer])
 
     searcher = ro_graph.to_searcher()
     query = data[5]
@@ -475,12 +475,10 @@ def test_shared_reranker_across_multiple_quantized_searchers():
 
     searchers = {
         "Uint4_L2": base_graph.to_searcher(metric="Uint4_L2", reranker=shared_reranker, optimize=True),
-        "Int8_L2": base_graph.to_searcher(metric="Int8_L2", reranker=shared_reranker, optimize=True),
         "Uint8_L2": base_graph.to_searcher(metric="Uint8_L2", reranker=shared_reranker, optimize=True),
     }
 
     assert searchers["Uint4_L2"].graph.get_metric() == Metric.Uint4_L2
-    assert searchers["Int8_L2"].graph.get_metric() == Metric.Int8_L2
     assert searchers["Uint8_L2"].graph.get_metric() == Metric.Uint8_L2
 
     for q_idx in (0, 13, 77):
@@ -490,7 +488,7 @@ def test_shared_reranker_across_multiple_quantized_searchers():
 
     # Self-extraction via to_reranker(metric)
     extracted_reranker = base_graph.to_reranker(Metric.FP16_L2)
-    s_extracted = base_graph.to_searcher(metric="Int8_L2", reranker=extracted_reranker, optimize=False)
+    s_extracted = base_graph.to_searcher(metric="Uint8_L2", reranker=extracted_reranker, optimize=False)
     assert int(s_extracted.search(data[5], k=5, eps_or_ef=48, rerank_factor=2.0).indices[0]) == 5
 
 
@@ -501,7 +499,7 @@ def test_search_results_zero_copy_lifetime_and_telemetry():
     data = rng.standard_normal((80, 16)).astype(np.float32)
     graph = deglib.build(data, edges_per_vertex=8, metric=Metric.FP32_L2, optimize=False)
     reranker = graph.to_reranker(Metric.FP16_L2)
-    searcher = graph.to_searcher(metric=Metric.Int8_L2, reranker=reranker, optimize=False)
+    searcher = graph.to_searcher(metric=Metric.Uint8_L2, reranker=reranker, optimize=False)
 
     res = searcher.search(data[3], k=5, eps_or_ef=32.0, rerank_factor=2.0, return_distances=True)
     assert isinstance(res, deglib.SearchResults)

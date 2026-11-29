@@ -37,9 +37,10 @@ class ScalarQuantizerInt4 : public FeatureTransformation {
     size_t output_byte_size() const noexcept override { return (dim_ + 1) / 2; }
 
     deglib::distances::Metric get_target_metric(deglib::distances::Metric input_metric) const override {
-        auto kind = input_metric.get_distance_kind();
-        return (kind == deglib::distances::MetricDistanceKind::InnerProduct) ? deglib::distances::Metric::Int4_InnerProduct
-                                                                             : deglib::distances::Metric::Int4_L2;
+        if (input_metric.get_distance_kind() != deglib::distances::MetricDistanceKind::InnerProduct) {
+            throw std::invalid_argument("ScalarQuantizerInt4 only supports InnerProduct metrics (use Uint4_L2 for L2)");
+        }
+        return deglib::distances::Metric::Int4_InnerProduct;
     }
 
     uint32_t dim() const noexcept { return dim_; }

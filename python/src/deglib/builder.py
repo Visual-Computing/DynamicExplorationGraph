@@ -329,7 +329,7 @@ def build(
           otherwise builds the graph topology in ``MipsTransform (d+1) + L2`` space and
           swaps stored features back to unnormalized ``InnerProduct`` (or ``compress``
           target).
-        - Explicit ``Metric`` or metric string (e.g. ``Metric.Int8_L2``, ``"Uint7_L2"``).
+        - Explicit ``Metric`` or metric string (e.g. ``Metric.Uint8_L2``, ``"Uint7_L2"``).
     compress : {"32bit", "16bit", "8bit", "4bit", "2bit", "auto"} or Metric or str, optional
         Optional target precision/metric to build the graph in directly (saving build RAM):
 

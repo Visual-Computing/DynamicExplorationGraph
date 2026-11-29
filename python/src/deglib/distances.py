@@ -27,7 +27,6 @@ def _metric_data_size(metric: "Metric", dim: int) -> int:
         Metric.Uint8_L2,
         Metric.Uint8_InnerProduct,
         Metric.Uint8_L1,
-        Metric.Int8_L2,
         Metric.Int8_InnerProduct,
         Metric.Uint7_L2,
         Metric.Uint7_InnerProduct,
@@ -37,7 +36,6 @@ def _metric_data_size(metric: "Metric", dim: int) -> int:
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
         Metric.Uint4_L1,
-        Metric.Int4_L2,
         Metric.Int4_InnerProduct,
     ):
         return (dim + 1) // 2
@@ -53,7 +51,6 @@ def _metric_dtype(metric: "Metric") -> np.dtype:
     if m in (Metric.FP16_L2, Metric.FP16_InnerProduct):
         return np.dtype(np.uint16)
     if m in (
-        Metric.Int8_L2,
         Metric.Int8_InnerProduct,
         Metric.Uint7_L2,
         Metric.Uint7_InnerProduct,
@@ -66,7 +63,6 @@ def _metric_dtype(metric: "Metric") -> np.dtype:
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
         Metric.Uint4_L1,
-        Metric.Int4_L2,
         Metric.Int4_InnerProduct,
         Metric.EVP_InnerProduct,
     ):
@@ -90,7 +86,6 @@ def _infer_dim_from_array(metric: "Metric", arr: np.ndarray) -> int:
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
         Metric.Uint4_L1,
-        Metric.Int4_L2,
         Metric.Int4_InnerProduct,
     ):
         return width * 2
@@ -142,12 +137,10 @@ class Metric(enum.IntEnum, metaclass=_MetricMeta):
     FP16_InnerProduct = cpp_distances.Metric.FP16_InnerProduct
     EVP_InnerProduct = cpp_distances.Metric.EVP_InnerProduct
     Int8_InnerProduct = cpp_distances.Metric.Int8_InnerProduct
-    Int8_L2 = cpp_distances.Metric.Int8_L2
     Uint4_InnerProduct = cpp_distances.Metric.Uint4_InnerProduct
     Uint4_L2 = cpp_distances.Metric.Uint4_L2
     Uint4_L1 = cpp_distances.Metric.Uint4_L1
     Int4_InnerProduct = cpp_distances.Metric.Int4_InnerProduct
-    Int4_L2 = cpp_distances.Metric.Int4_L2
     Uint7_L2 = cpp_distances.Metric.Uint7_L2
     Uint7_InnerProduct = cpp_distances.Metric.Uint7_InnerProduct
 

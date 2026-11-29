@@ -597,12 +597,10 @@ def _resolve_rerank_metric(
         key = compress.strip().lower().replace("-", "").replace("_", "")
         if key in ("16bit", "fp16", "float16"):
             target = Metric.FP16_InnerProduct if distance_kind == "InnerProduct" else Metric.FP16_L2
-        elif key in ("8bit", "int8"):
-            target = Metric.Int8_InnerProduct if distance_kind == "InnerProduct" else Metric.Int8_L2
-        elif key == "uint7":
-            target = Metric.Uint7_InnerProduct if distance_kind == "InnerProduct" else Metric.Uint7_L2
-        elif key == "uint8":
-            target = Metric.Uint8_InnerProduct if distance_kind == "InnerProduct" else Metric.Uint8_L2
+        elif key in ("8bit", "int8", "uint8"):
+            target = Metric.Int8_InnerProduct if (key == "int8" or (key == "8bit" and distance_kind == "InnerProduct")) else (
+                Metric.Uint8_InnerProduct if distance_kind == "InnerProduct" else Metric.Uint8_L2
+            )
         elif key in ("32bit", "fp32", "float32"):
             target = Metric.FP32_InnerProduct if distance_kind == "InnerProduct" else Metric.FP32_L2
         elif "_" in compress:
@@ -637,7 +635,7 @@ def reranker(
         - ``"16bit"`` / ``"fp16"`` / ``"float16"``: ``FP16_L2`` or ``FP16_InnerProduct``.
         - ``"8bit"`` / ``"auto"``: ``Uint7_L2`` (for L2), ``Int8_InnerProduct`` (for unnormalized ``InnerProduct``),
           or auto-selected ``Uint7_L2`` vs. ``Int8_InnerProduct`` for unit-sphere ``cosine``/``normalized`` graphs.
-        - ``"int8"``: ``Int8_L2`` or ``Int8_InnerProduct``.
+        - ``"int8"``: ``Int8_InnerProduct``.
         - ``"uint8"`` / ``"uint7"`` or any explicit ``Metric`` / metric string.
     optimize : bool, default=True
         If ``True``, runs ``reranker.optimize()`` to tune memory prefetching.
@@ -886,7 +884,7 @@ def searcher(
         - ``"4bit"``: ``Uint4_L2`` (on L2 and ``cosine``/``normalized`` graphs) or ``Int4_InnerProduct``
           (on unnormalized ``InnerProduct`` graphs, avoiding ``d+1`` ``MipsTransform`` overhead).
         - ``"2bit"`` (also ``"evp"``): ``EVP_InnerProduct``.
-        - Explicit ``Metric`` or metric string (e.g. ``Metric.Int8_L2``, ``"Uint8_L2"``).
+        - Explicit ``Metric`` or metric string (e.g. ``Metric.Uint8_L2``, ``"Uint7_L2"``).
     reranker : Reranker or bool or Metric or str, optional
         Optional reranker for two-stage candidate re-scoring:
 
@@ -895,7 +893,7 @@ def searcher(
           :func:`deglib.reranker_with_data`).
         - ``True``: Automatically extracts a ``"16bit"`` reranker from ``graph`` before
           compression (requires ``graph`` to use an uncompressed ``FP32`` or ``FP16`` metric).
-        - ``str`` or ``Metric`` (e.g. ``"8bit"``, ``"16bit"``, ``"32bit"``, ``Metric.Int8_L2``):
+        - ``str`` or ``Metric`` (e.g. ``"8bit"``, ``"16bit"``, ``"32bit"``, ``Metric.Uint8_L2``):
           Automatically builds a reranker with that precision from ``graph`` via
           :func:`deglib.reranker` before compression.
     optimize : bool, default=True

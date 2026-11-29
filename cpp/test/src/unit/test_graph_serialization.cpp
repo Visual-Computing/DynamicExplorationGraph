@@ -23,11 +23,11 @@ TEST(GraphSerializationTest, BuildWithPipelineSaveAndLoadSearch) {
     std::uniform_real_distribution<float> dist(-2.0f, 2.0f);
     for (auto& v : data) v = dist(rnd);
 
-    // 2. Quantizer trainieren (z. B. Scalar INT8)
-    auto sqi8 = std::make_shared<ScalarQuantizerInt8>(dim);
-    sqi8->fit(std::span<const float>(data));
+    // 2. Quantizer trainieren (z. B. Scalar UINT8)
+    auto squ8 = std::make_shared<ScalarQuantizerUint8>(dim);
+    squ8->fit(std::span<const float>(data));
 
-    std::vector<std::shared_ptr<FeatureTransformation>> transformations = {sqi8};
+    std::vector<std::shared_ptr<FeatureTransformation>> transformations = {squ8};
 
     // 3. Float-Daten durch die Ingestion-Pipeline transformieren
     const size_t out_bytes = get_output_byte_size(transformations);
@@ -35,7 +35,7 @@ TEST(GraphSerializationTest, BuildWithPipelineSaveAndLoadSearch) {
     apply_on_database(transformations, std::span<const float>(data), std::span<std::byte>(quantized_data));
 
     // 4. Graph deterministisch und wohlgeformt mit create_random_graph erstellen
-    const auto feature_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Int8_L2);
+    const auto feature_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Uint8_L2);
     auto deg = deglib::create_random_graph(quantized_data.data(), count, edges_per_vertex, feature_space, 42, transformations);
 
     EXPECT_TRUE(deg.hasTransformations());

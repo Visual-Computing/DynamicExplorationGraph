@@ -99,15 +99,15 @@ def test_builder_and_graph_search_with_int8_transforms():
     N, dim = 60, 16
     data = np.random.randn(N, dim).astype(np.float32)
 
-    # Setup Int8 Quantizer
-    sq = make_scalar_quantizer_int8(data, quantile=1.0)
+    # Setup Uint8 Quantizer
+    sq = make_scalar_quantizer_uint8(data, quantile=1.0)
     transformations = [sq]
 
     # Create empty graph configured with transformations
-    graph = create_empty(N, dim, edges_per_vertex=16, metric=Metric.Int8_L2, transformations=transformations)
+    graph = create_empty(N, dim, edges_per_vertex=16, metric=Metric.Uint8_L2, transformations=transformations)
 
     assert graph.has_transformations()
-    assert graph.get_transformations()[0].output_dtype == np.int8
+    assert graph.get_transformations()[0].output_dtype == np.uint8
 
     # Ingestion via GraphBuilder: pass raw float32 data!
     builder = deglib.builder.GraphBuilder(graph, extend_k=10, extend_eps=0.2)
@@ -157,10 +157,10 @@ def test_container_persistence_roundtrip():
     N, dim = 50, 16
     data = np.random.randn(N, dim).astype(np.float32)
 
-    sq = make_scalar_quantizer_int8(data, quantile=1.0)
+    sq = make_scalar_quantizer_uint8(data, quantile=1.0)
     transformations = [sq]
 
-    graph = create_empty(N, dim, edges_per_vertex=16, metric=Metric.Int8_L2, transformations=transformations)
+    graph = create_empty(N, dim, edges_per_vertex=16, metric=Metric.Uint8_L2, transformations=transformations)
     builder = deglib.builder.GraphBuilder(graph, extend_k=10, extend_eps=0.2)
     builder.add_entry(range(N), data)
     builder.build()
@@ -172,7 +172,7 @@ def test_container_persistence_roundtrip():
         # 1. Verify standard header at offset 0 and DEGX trailer in file
         with open(save_path, "rb") as f:
             header_8b = f.read(8)
-            assert header_8b[0] == int(Metric.Int8_L2)
+            assert header_8b[0] == int(Metric.Uint8_L2)
             dim_in_file = struct.unpack("<H", header_8b[1:3])[0]
             assert dim_in_file == dim
 
@@ -274,9 +274,9 @@ def test_transformation_graph_search_fp16():
     np.random.seed(42)
     data_f32 = np.random.randn(N, dim).astype(np.float32)
 
-    transform = make_scalar_quantizer_int8(data_f32, quantile=1.0)
+    transform = make_scalar_quantizer_uint8(data_f32, quantile=1.0)
 
-    graph = create_empty(N, dim, edges_per_vertex=edges_per_vertex, metric=Metric.Int8_L2, transformations=[transform])
+    graph = create_empty(N, dim, edges_per_vertex=edges_per_vertex, metric=Metric.Uint8_L2, transformations=[transform])
     builder = deglib.builder.GraphBuilder(graph, extend_k=8, extend_eps=0.1)
     builder.add_entry(np.arange(N, dtype=np.uint32), data_f32)
     builder.build()
@@ -351,9 +351,9 @@ def test_mips_transform_chains_through_reranker_and_quantized_searcher():
     graph = mut.to_readonly()
 
     reranker = graph.to_reranker(Metric.FP16_L2, threads=2)
-    searcher = graph.to_searcher(metric=Metric.Int8_L2, reranker=reranker, optimize=False, threads=2)
+    searcher = graph.to_searcher(metric=Metric.Uint8_L2, reranker=reranker, optimize=False, threads=2)
 
-    assert [t.name for t in searcher.graph.get_transformations()] == ["MipsTransform", "ScalarQuantizerInt8"]
+    assert [t.name for t in searcher.graph.get_transformations()] == ["MipsTransform", "ScalarQuantizerUint8"]
     assert [t.type for t in searcher.graph.get_transformations()] == [
         deglib.transformation.TransformationType.Spatial,
         deglib.transformation.TransformationType.Quantizer,

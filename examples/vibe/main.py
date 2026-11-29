@@ -368,7 +368,7 @@ def main():
         print("\n--- System & Distance Config ---")
         print(f"Metric: {metric_str} ({metric_enum.name}), Dimensions: {dims}")
         print(f"Vector Space Type: Metric ({instruction_set})")
-        int8_metric_enum = deglib.Metric.Int8_L2 if is_l2 else deglib.Metric.Int8_InnerProduct
+        int8_metric_enum = deglib.Metric.Uint8_L2 if is_l2 else deglib.Metric.Int8_InnerProduct
         int8_instruction_set = int8_metric_enum.get_instruction().name
         print(f"Int8 Feature Space: {int8_metric_enum.get_data_size(dims)} bytes ({int8_instruction_set})")
         print(f"Query Dtype: {args.query_dtype.upper() if args.query_dtype else 'FROM CONFIG.YML'}")

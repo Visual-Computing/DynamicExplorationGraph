@@ -22,12 +22,10 @@
 #include "deglib/distance/uint8_l1.h"
 #include "deglib/distance/uint8_l2.h"
 #include "deglib/distance/int8_ip.h"
-#include "deglib/distance/int8_l2.h"
 #include "deglib/distance/uint4_ip.h"
 #include "deglib/distance/uint4_l1.h"
 #include "deglib/distance/uint4_l2.h"
 #include "deglib/distance/int4_ip.h"
-#include "deglib/distance/int4_l2.h"
 #include "deglib/distance/uint7_ip.h"
 #include "deglib/distance/uint7_l2.h"
 
@@ -46,12 +44,10 @@ enum class MetricType : uint8_t {
     FP16_L2 = static_cast<uint8_t>(MetricDataType::FP16) | static_cast<uint8_t>(MetricDistanceKind::L2),                        // 0x21
     FP16_InnerProduct = static_cast<uint8_t>(MetricDataType::FP16) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),    // 0x22
     EVP_InnerProduct = static_cast<uint8_t>(MetricDataType::EVP) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),      // 0x32
-    Int8_L2 = static_cast<uint8_t>(MetricDataType::Int8) | static_cast<uint8_t>(MetricDistanceKind::L2),                        // 0x41
     Int8_InnerProduct = static_cast<uint8_t>(MetricDataType::Int8) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),    // 0x42
     Uint4_L2 = static_cast<uint8_t>(MetricDataType::Uint4) | static_cast<uint8_t>(MetricDistanceKind::L2),                      // 0x51
     Uint4_InnerProduct = static_cast<uint8_t>(MetricDataType::Uint4) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),  // 0x52
     Uint4_L1 = static_cast<uint8_t>(MetricDataType::Uint4) | static_cast<uint8_t>(MetricDistanceKind::L1),                      // 0x54
-    Int4_L2 = static_cast<uint8_t>(MetricDataType::Int4) | static_cast<uint8_t>(MetricDistanceKind::L2),                        // 0x61
     Int4_InnerProduct = static_cast<uint8_t>(MetricDataType::Int4) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct),    // 0x62
     Uint7_L2 = static_cast<uint8_t>(MetricDataType::Uint7) | static_cast<uint8_t>(MetricDistanceKind::L2),                      // 0x71
     Uint7_InnerProduct = static_cast<uint8_t>(MetricDataType::Uint7) | static_cast<uint8_t>(MetricDistanceKind::InnerProduct)   // 0x72
@@ -78,11 +74,9 @@ struct Metric {
     static constexpr MetricType FP16_InnerProduct = MetricType::FP16_InnerProduct;
     static constexpr MetricType EVP_InnerProduct = MetricType::EVP_InnerProduct;
     static constexpr MetricType Int8_InnerProduct = MetricType::Int8_InnerProduct;
-    static constexpr MetricType Int8_L2 = MetricType::Int8_L2;
     static constexpr MetricType Uint4_L2 = MetricType::Uint4_L2;
     static constexpr MetricType Uint4_InnerProduct = MetricType::Uint4_InnerProduct;
     static constexpr MetricType Uint4_L1 = MetricType::Uint4_L1;
-    static constexpr MetricType Int4_L2 = MetricType::Int4_L2;
     static constexpr MetricType Int4_InnerProduct = MetricType::Int4_InnerProduct;
     static constexpr MetricType Uint7_L2 = MetricType::Uint7_L2;
     static constexpr MetricType Uint7_InnerProduct = MetricType::Uint7_InnerProduct;
@@ -314,8 +308,6 @@ class FloatSpace {
                 return detail::to_kernel(deglib::distances::evp_ip::select_dist(dim, instruction));
             case Metric::Int8_InnerProduct:
                 return detail::to_kernel(deglib::distances::int8_ip::select_dist(dim, instruction));
-            case Metric::Int8_L2:
-                return detail::to_kernel(deglib::distances::int8_l2::select_dist(dim, instruction));
             case Metric::Uint4_InnerProduct:
                 return detail::to_kernel(deglib::distances::uint4_ip::select_dist(dim, instruction));
             case Metric::Uint4_L2:
@@ -324,8 +316,6 @@ class FloatSpace {
                 return detail::to_kernel(deglib::distances::uint4_l1::select_dist(dim, instruction));
             case Metric::Int4_InnerProduct:
                 return detail::to_kernel(deglib::distances::int4_ip::select_dist(dim, instruction));
-            case Metric::Int4_L2:
-                return detail::to_kernel(deglib::distances::int4_l2::select_dist(dim, instruction));
             case Metric::Uint7_L2:
                 return detail::to_kernel(deglib::distances::uint7_l2::select_dist(dim, instruction));
             case Metric::Uint7_InnerProduct:

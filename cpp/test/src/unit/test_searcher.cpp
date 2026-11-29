@@ -84,15 +84,16 @@ TEST(SearcherTest, QuantizedInt8WithFP16Reranker) {
 
     auto base_graph = deglib::builder::build_from_data(std::span<const float>(data), dim, {}, 8, deglib::distances::Metric::FP32_L2);
 
-    // Quantize to INT8
-    auto quantizer = deglib::transformation::make_scalar_quantizer_int8(std::span<const float>(data), dim);
-    std::vector<int8_t> int8_data(count * dim);
+    // Quantize to UINT8
+    deglib::transformation::ScalarQuantizerUint8 quantizer(dim);
+    quantizer.fit(std::span<const float>(data));
+    std::vector<uint8_t> uint8_data(count * dim);
     quantizer.transform_database(
-        std::span<const float>(data), std::span<std::byte>(reinterpret_cast<std::byte*>(int8_data.data()), count * dim * sizeof(int8_t))
+        std::span<const float>(data), std::span<std::byte>(reinterpret_cast<std::byte*>(uint8_data.data()), count * dim * sizeof(uint8_t))
     );
 
-    auto target_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Int8_L2);
-    auto ro_graph = deglib::graph::ReadOnlyGraph::from_graph(base_graph.internal(), target_space, int8_data.data());
+    auto target_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Uint8_L2);
+    auto ro_graph = deglib::graph::ReadOnlyGraph::from_graph(base_graph.internal(), target_space, uint8_data.data());
 
     // Reranker with FP16 base features and calibrated ScalarQuantizerFP16
     auto fp16_quantizer =
@@ -458,16 +459,16 @@ TEST(SearcherTest, DynamicExplorationGraphWithTransformationMakeSearcher) {
 
     auto base_graph = deglib::builder::build_from_data(std::span<const float>(data), dim, {}, 8, deglib::distances::Metric::FP32_L2);
 
-    auto quantizer =
-        std::make_shared<deglib::transformation::ScalarQuantizerInt8>(deglib::transformation::make_scalar_quantizer_int8(std::span<const float>(data), dim));
-    std::vector<int8_t> int8_data(count * dim);
+    auto quantizer = std::make_shared<deglib::transformation::ScalarQuantizerUint8>(dim);
+    quantizer->fit(std::span<const float>(data));
+    std::vector<uint8_t> uint8_data(count * dim);
     quantizer->transform_database(
-        std::span<const float>(data), std::span<std::byte>(reinterpret_cast<std::byte*>(int8_data.data()), count * dim * sizeof(int8_t))
+        std::span<const float>(data), std::span<std::byte>(reinterpret_cast<std::byte*>(uint8_data.data()), count * dim * sizeof(uint8_t))
     );
 
-    auto target_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Int8_L2);
+    auto target_space = deglib::distances::FloatSpace(dim, deglib::distances::Metric::Uint8_L2);
     auto ro_graph =
-        base_graph.with_features(target_space, int8_data.data(), std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>>{quantizer});
+        base_graph.with_features(target_space, uint8_data.data(), std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>>{quantizer});
 
     EXPECT_TRUE(ro_graph.hasTransformations());
 

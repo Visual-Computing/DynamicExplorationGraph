@@ -33,7 +33,7 @@ def get_ranking(features: np.ndarray, graph: deglib.DynamicExplorationGraph, que
         query = query.astype(np.float32)
 
     metric = graph.get_metric()
-    if metric in (Metric.FP32_L2, Metric.Uint8_L2, Metric.Int8_L2):
+    if metric in (Metric.FP32_L2, Metric.Uint8_L2):
         distances = np.sum(np.square(features - query), axis=1)
     elif metric == Metric.FP32_InnerProduct:
         distances = 1.0 - np.dot(features, query.T).flatten()
@@ -100,9 +100,6 @@ class Configuration:
         elif metric == Metric.Uint8_L2 or metric == Metric.Uint8_InnerProduct:
             data = rng.randint(0, 256, size=(samples, dims)).astype(np.uint8)
             query = rng.randint(0, 256, size=(dims,)).astype(np.uint8)
-        elif metric == Metric.Int8_L2:
-            data = rng.randint(0, 128, size=(samples, dims)).astype(np.int8)
-            query = rng.randint(0, 128, size=(dims,)).astype(np.int8)
         elif metric == Metric.Int8_InnerProduct:
             data = rng.randint(-128, 128, size=(samples, dims)).astype(np.int8)
             query = rng.randint(-128, 128, size=(dims,)).astype(np.int8)
@@ -138,7 +135,6 @@ class Configuration:
 configurations = [
     *Configuration.generate(100, 128, Metric.FP32_L2, 16),
     *Configuration.generate(100, 128, Metric.Uint8_L2, 16),
-    *Configuration.generate(100, 128, Metric.Int8_L2, 16),
     *Configuration.generate(100, 128, Metric.FP32_InnerProduct, 16),
     *Configuration.generate(100, 128, Metric.Uint8_InnerProduct, 16),
     *Configuration.generate(100, 128, Metric.Int8_InnerProduct, 16),
@@ -1100,15 +1096,15 @@ def test_to_readonly_self_quantization():
     unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
 
     g_l2 = _build_mutable(raw, edges_per_vertex=8, metric=Metric.FP32_L2)
-    ro_int8 = g_l2.to_readonly().with_metric(Metric.Int8_L2)
-    assert not ro_int8.is_mutable()
-    assert ro_int8.get_metric() == Metric.Int8_L2
-    idx = ro_int8.search(raw[0], eps_or_ef=0.2, k=5).indices
+    ro_uint8 = g_l2.to_readonly().with_metric(Metric.Uint8_L2)
+    assert not ro_uint8.is_mutable()
+    assert ro_uint8.get_metric() == Metric.Uint8_L2
+    idx = ro_uint8.search(raw[0], eps_or_ef=0.2, k=5).indices
     assert len(idx) == 5
 
-    mut_int8 = g_l2.with_metric(Metric.Int8_L2)
-    assert mut_int8.is_mutable()
-    assert mut_int8.get_metric() == Metric.Int8_L2
+    mut_uint8 = g_l2.with_metric(Metric.Uint8_L2)
+    assert mut_uint8.is_mutable()
+    assert mut_uint8.get_metric() == Metric.Uint8_L2
 
     g_ip = deglib.build(unit, edges_per_vertex=8, extend_k=16, metric=Metric.FP32_InnerProduct)
     ro_evp = g_ip.to_readonly().with_metric(Metric.EVP_InnerProduct)
@@ -1155,13 +1151,13 @@ def test_graph_conversion_validation():
         g.to_dynamic().with_features(data.astype(np.float16))
 
     # 6. Self-transform from non-float graph
-    ro_int8 = g.to_readonly().with_transformations([q_int8], metric=Metric.Int8_L2)
-    assert not ro_int8.is_mutable()
     q_uint8 = deglib.transformation.make_scalar_quantizer_uint8(data)
+    ro_uint8 = g.to_readonly().with_transformations([q_uint8], metric=Metric.Uint8_L2)
+    assert not ro_uint8.is_mutable()
     with pytest.raises(ValueError, match="non-float"):
-        ro_int8.with_metric(Metric.Uint8_L2)
+        ro_uint8.with_metric(Metric.Uint4_L2)
     with pytest.raises((ValueError, RuntimeError)):
-        ro_int8.with_transformations([q_uint8], metric=Metric.Uint8_L2)
+        ro_uint8.with_transformations([q_uint8], metric=Metric.Uint8_L2)
 
     # 7. Invalid max_size / chunk_size
     with pytest.raises(ValueError, match="max_size"):

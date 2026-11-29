@@ -941,7 +941,6 @@ class DynamicExplorationGraph:
             if target_base in (
                 Metric.Uint4_L2,
                 Metric.Uint4_InnerProduct,
-                Metric.Int4_L2,
                 Metric.Int4_InnerProduct,
             ):
                 target_dim = src_dim if (src_dim + 1) // 2 == width else width * 2

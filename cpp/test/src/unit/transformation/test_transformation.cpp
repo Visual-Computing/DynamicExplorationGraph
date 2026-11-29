@@ -173,29 +173,29 @@ TEST(TransformTest, GraphAndRerankerChainPrefixTransformations) {
     deglib::distances::FloatSpace l2_space(mips->output_dim(), deglib::distances::Metric::FP32_L2);
     auto graph = deglib::create_random_graph(lifted_bytes.data(), count, 4, l2_space, 7, {mips});
 
-    auto sqi8 = std::make_shared<ScalarQuantizerInt8>(mips->output_dim());
-    sqi8->fit(std::span<const float>(lifted));
+    auto squ8 = std::make_shared<ScalarQuantizerUint8>(mips->output_dim());
+    squ8->fit(std::span<const float>(lifted));
 
-    // Path A: with_transformations preserves each backend and chains [MipsTransform, ScalarQuantizerInt8]
-    auto ro = graph.to_readonly().with_transformations({sqi8}, std::nullopt, 1);
+    // Path A: with_transformations preserves each backend and chains [MipsTransform, ScalarQuantizerUint8]
+    auto ro = graph.to_readonly().with_transformations({squ8}, std::nullopt, 1);
     EXPECT_FALSE(ro.isMutable());
     ASSERT_EQ(ro.getTransformations().size(), 2u);
     EXPECT_EQ(ro.getTransformations()[0]->name(), "MipsTransform");
-    EXPECT_EQ(ro.getTransformations()[1]->name(), "ScalarQuantizerInt8");
+    EXPECT_EQ(ro.getTransformations()[1]->name(), "ScalarQuantizerUint8");
 
-    auto mut = graph.with_transformations({sqi8});
+    auto mut = graph.with_transformations({squ8});
     EXPECT_TRUE(mut.isMutable());
     EXPECT_NE(dynamic_cast<const deglib::graph::SizeBoundedGraph*>(&mut.internal()), nullptr);
     ASSERT_EQ(mut.getTransformations().size(), 2u);
-    EXPECT_EQ(mut.getTransformations()[1]->name(), "ScalarQuantizerInt8");
+    EXPECT_EQ(mut.getTransformations()[1]->name(), "ScalarQuantizerUint8");
 
-    auto dyn = graph.to_dynamic(64).with_transformations({sqi8});
+    auto dyn = graph.to_dynamic(64).with_transformations({squ8});
     EXPECT_TRUE(dyn.isMutable());
     const auto* dyn_internal = dynamic_cast<const deglib::graph::DynamicGraph*>(&dyn.internal());
     ASSERT_NE(dyn_internal, nullptr);
     EXPECT_EQ(dyn_internal->chunk_capacity(), 64u);
     ASSERT_EQ(dyn.getTransformations().size(), 2u);
-    EXPECT_EQ(dyn.getTransformations()[1]->name(), "ScalarQuantizerInt8");
+    EXPECT_EQ(dyn.getTransformations()[1]->name(), "ScalarQuantizerUint8");
 
     // Path B: with_features resets prefix transformations and preserves backend
     auto ro_reset = graph.to_readonly().with_features(l2_space, lifted.data());
