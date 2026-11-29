@@ -324,7 +324,7 @@ class ScalarQuantizerUint4 : public FeatureTransformation {
         return quant;
     }
 
-  private:
+  protected:
     void set_range(float min_v, float max_v) {
         min_val_ = min_v;
         max_val_ = max_v;

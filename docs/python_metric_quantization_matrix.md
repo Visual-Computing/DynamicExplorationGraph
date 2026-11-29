@@ -163,3 +163,5 @@ In `cpp/deglib/include/deglib/transformation.h` (`make_quantizer_pipeline` / `de
    All `FeatureTransformation` tags (`TAG_MIPS`, `TAG_NORM`, `TAG_FWHT`, `TAG_SQ16`, `TAG_SQI8`, `TAG_SQU8`, `TAG_SQU7`, `TAG_SQI4`, `TAG_SQU4`, `TAG_EVPQ`) are serialized and deserialized across save/load roundtrips.
 4. **`deglib.load_graph(path)`:**  
    High-level loader returning an immutable `ReadOnlyGraph` (`deglib.graph.load_readonly_graph`). Use `deglib.graph.load_dynamic_graph` or `deglib.graph.load_mutable_graph` when you need a mutable graph backend.
+5. **Explicit L1 metrics:**  
+   `Metric.Uint4_L1` (4-bit packed unsigned L1 / Manhattan distance, selectable via `Metric.resolve("uint4", "l1")` or `Metric.Uint4_L1`) uses `ScalarQuantizerUint4` (`TAG_SQU4`) when calibrated from `FP32` inputs.

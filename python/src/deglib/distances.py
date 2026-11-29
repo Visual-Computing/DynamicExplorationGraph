@@ -35,6 +35,7 @@ def _metric_data_size(metric: "Metric", dim: int) -> int:
     if m in (
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
+        Metric.Uint4_L1,
         Metric.Int4_L2,
         Metric.Int4_InnerProduct,
     ):
@@ -62,6 +63,7 @@ def _metric_dtype(metric: "Metric") -> np.dtype:
         Metric.Uint8_InnerProduct,
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
+        Metric.Uint4_L1,
         Metric.Int4_L2,
         Metric.Int4_InnerProduct,
         Metric.EVP_InnerProduct,
@@ -85,6 +87,7 @@ def _infer_dim_from_array(metric: "Metric", arr: np.ndarray) -> int:
     if m in (
         Metric.Uint4_L2,
         Metric.Uint4_InnerProduct,
+        Metric.Uint4_L1,
         Metric.Int4_L2,
         Metric.Int4_InnerProduct,
     ):
@@ -139,6 +142,7 @@ class Metric(enum.IntEnum, metaclass=_MetricMeta):
     Int8_L2 = cpp_distances.Metric.Int8_L2
     Uint4_InnerProduct = cpp_distances.Metric.Uint4_InnerProduct
     Uint4_L2 = cpp_distances.Metric.Uint4_L2
+    Uint4_L1 = cpp_distances.Metric.Uint4_L1
     Int4_InnerProduct = cpp_distances.Metric.Int4_InnerProduct
     Int4_L2 = cpp_distances.Metric.Int4_L2
     Uint7_L2 = cpp_distances.Metric.Uint7_L2
@@ -278,6 +282,8 @@ class Metric(enum.IntEnum, metaclass=_MetricMeta):
                     "l2": "L2",
                     "euclidean": "L2",
                     "sqeuclidean": "L2",
+                    "l1": "L1",
+                    "manhattan": "L1",
                     "ip": "InnerProduct",
                     "innerproduct": "InnerProduct",
                     "inner_product": "InnerProduct",

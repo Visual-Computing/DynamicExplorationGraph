@@ -159,6 +159,7 @@ void bind_cpu_and_distances(nb::module_& m) {
         .value("Int8_L2", deglib::distances::MetricType::Int8_L2)
         .value("Uint4_InnerProduct", deglib::distances::MetricType::Uint4_InnerProduct)
         .value("Uint4_L2", deglib::distances::MetricType::Uint4_L2)
+        .value("Uint4_L1", deglib::distances::MetricType::Uint4_L1)
         .value("Int4_InnerProduct", deglib::distances::MetricType::Int4_InnerProduct)
         .value("Int4_L2", deglib::distances::MetricType::Int4_L2)
         .value("Uint7_InnerProduct", deglib::distances::MetricType::Uint7_InnerProduct)

@@ -823,3 +823,28 @@ TEST(DeglibDistances, AllMetricsMaskedTailMatchesScalar) {
     }
 #endif
 }
+
+TEST(DeglibDistancesL1, Uint4L1_MatchesScalarAcrossDimsAndISAs) {
+    const std::vector<size_t> dims = {1, 7, 15, 64, 127, 128, 255, 384, 512, 768, 1024, 1369, 2048};
+    for (const size_t dim : dims) {
+        const size_t packed_bytes = (dim + 1) / 2;
+        std::vector<uint8_t> a_packed(packed_bytes, 0), b_packed(packed_bytes, 0);
+        for (size_t i = 0; i < dim; ++i) {
+            const uint8_t va = static_cast<uint8_t>((i * 7 + 3) % 16);
+            const uint8_t vb = static_cast<uint8_t>((i * 11 + 5) % 16);
+            if (i & 1) {
+                a_packed[i >> 1] |= static_cast<uint8_t>(va << 4);
+                b_packed[i >> 1] |= static_cast<uint8_t>(vb << 4);
+            } else {
+                a_packed[i >> 1] |= va;
+                b_packed[i >> 1] |= vb;
+            }
+        }
+        const float expected = deglib::distances::uint4_l1::L1Uint4::compare(a_packed.data(), b_packed.data(), &dim);
+        for (const auto isa : {deglib::cpu::InstructionSet::Scalar, deglib::cpu::InstructionSet::AVX2, deglib::cpu::InstructionSet::AVX512}) {
+            const deglib::distances::FloatSpace sp_u4(dim, deglib::distances::Metric::Uint4_L1, isa);
+            EXPECT_FLOAT_EQ(sp_u4.get_dist_func()(a_packed.data(), b_packed.data(), sp_u4.get_dist_func_param()), expected)
+                << "Uint4_L1 dim=" << dim << " isa=" << static_cast<int>(isa);
+        }
+    }
+}

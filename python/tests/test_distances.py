@@ -58,6 +58,7 @@ def test_metric_resolve_and_with_instruction():
     assert Metric.resolve("Uint8_L2") == Metric.Uint8_L2
     assert Metric.resolve("int8", "ip") == Metric.Int8_InnerProduct
     assert Metric.resolve("fp32", "cosine") == Metric.FP32_InnerProduct
+    assert Metric.resolve("uint4", "l1") == Metric.Uint4_L1
     assert Metric.resolve("evp") == Metric.EVP_InnerProduct
 
     scalar_m = Metric.FP32_L2.with_instruction("Scalar")
@@ -73,3 +74,17 @@ def test_metric_resolve_and_with_instruction():
 
     with pytest.raises(ValueError):
         Metric.resolve("evp", "l2")
+
+
+def test_compute_distances_uint4_l1():
+    rng = np.random.default_rng(7)
+    n, d = 32, 65
+    packed_w = (d + 1) // 2
+    base = rng.integers(0, 256, size=(n, packed_w), dtype=np.uint8)
+    base[:, -1] &= 0x0F
+    queries = np.ascontiguousarray(base[:4])
+
+    dists_avx = Metric.Uint4_L1.compute_distances(queries, base)
+    dists_scalar = Metric.Uint4_L1.with_instruction(InstructionSet.Scalar).compute_distances(queries, base)
+    assert dists_avx.shape == (4, n)
+    np.testing.assert_allclose(dists_avx, dists_scalar, rtol=0, atol=0)
