@@ -226,9 +226,10 @@ TEST(ReadOnlyGraphTest, SerializesStandardGraphFormat) {
     EXPECT_EQ(graph.size(), n);
     EXPECT_EQ(graph.getEdgesPerVertex(), k);
     EXPECT_EQ(graph.getEntryVertexIndices(), (std::vector<uint32_t>{3}));
-    EXPECT_EQ(graph.getPo(), source.getPo());
-    EXPECT_EQ(graph.getPl(), source.getPl());
-    EXPECT_EQ(graph.getNl(), source.getNl());
+    EXPECT_EQ(graph.getPo(), 4);
+    EXPECT_EQ(graph.getPl(), 2);
+    EXPECT_EQ(graph.getNl(), 1);
+    EXPECT_EQ(source.getNl(), 0);
     EXPECT_EQ(graph.getExternalLabels(), source.getExternalLabels());
 
     for (uint32_t i = 0; i < n; ++i) {

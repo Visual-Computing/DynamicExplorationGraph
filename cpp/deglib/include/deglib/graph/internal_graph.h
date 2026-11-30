@@ -305,12 +305,20 @@ class InternalGraph {
         if (pl > 0) pl_ = pl;
     }
     void setNl(int32_t nl) const noexcept {
-        if (nl > 0) nl_ = nl;
+        if (nl >= 0) nl_ = nl;
     }
     void setPrefetch(int32_t po, int32_t pl, int32_t nl = 3) const noexcept {
-        if (po > 0) po_ = po;
-        if (pl > 0) pl_ = pl;
-        if (nl > 0) nl_ = nl;
+        if (po >= 0) po_ = po;
+        if (pl >= 0) pl_ = pl;
+        if (nl >= 0) nl_ = nl;
+    }
+    void initAoSPrefetch(const deglib::distances::FloatSpace& feature_space) const noexcept {
+        const int32_t pl = std::clamp<int32_t>(
+            static_cast<int32_t>((feature_space.get_data_size() + deglib::memory::L1_CACHE_LINE_SIZE - 1) / deglib::memory::L1_CACHE_LINE_SIZE),
+            1, 8
+        );
+        const int32_t po = feature_space.has_batch4() ? 4 : 1;
+        setPrefetch(po, pl, 0);
     }
 
   public:
@@ -773,7 +781,7 @@ class InternalGraph {
               dist_func(self.feature_space_.get_dist_func()),
               batch_dist_func(self.feature_space_.get_batch_dist_func()),
               dist_param(self.feature_space_.get_dist_func_param()),
-              use_batch(self.feature_space_.has_batch4()),
+              use_batch(false),
               po(self.getPo()),
               prefetch_bytes(static_cast<size_t>(self.getPl()) * deglib::memory::L1_CACHE_LINE_SIZE) {}
 
@@ -942,9 +950,11 @@ class InternalGraph {
                 // check the neighborhood of this vertex later, if its good enough
                 if (neighbor_distance <= exploration_radius) {
                     next_vertices.emplace(neighbor_index, neighbor_distance);
-                    deglib::memory::prefetch(
-                        reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                    );
+                    if (nl > 0) {
+                        deglib::memory::prefetch(
+                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                        );
+                    }
 
                     // remember the vertex, if its better than the worst in the result list
                     if (neighbor_distance < radius) {
@@ -1124,9 +1134,11 @@ class InternalGraph {
                 // check the neighborhood of this vertex later, if its good enough
                 if (dist <= radius) {
                     next_vertices.emplace(neighbor_index, dist);
-                    deglib::memory::prefetch(
-                        reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                    );
+                    if (nl > 0) {
+                        deglib::memory::prefetch(
+                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                        );
+                    }
                 }
 
                 if constexpr (use_filter) {
@@ -1254,9 +1266,12 @@ class InternalGraph {
                 const size_t n = static_cast<size_t>(good_neighbor_count);
                 evaluate({good_neighbors, n}, {good_features, n}, [&](const uint32_t neighbor_index, const float neighbor_distance) {
                     if (pool.insert(neighbor_index, neighbor_distance)) {
-                        deglib::memory::prefetch(
-                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                        );
+                        if (nl > 0) {
+                            deglib::memory::prefetch(
+                                reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)),
+                                static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                            );
+                        }
                     }
                 });
 

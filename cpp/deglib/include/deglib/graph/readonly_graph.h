@@ -103,7 +103,6 @@ class ReadOnlyGraph : public InternalGraph {
             }
         }
         graph.setEntryVertexIndices(input_graph.getEntryVertexIndices());
-        graph.setPrefetch(input_graph.getPo(), input_graph.getPl(), input_graph.getNl());
     }
 
   public:
@@ -259,7 +258,6 @@ class ReadOnlyGraph : public InternalGraph {
             }
         }
 
-        graph.setPrefetch(header.po, header.pl, header.nl);
         graph.setEntryVertexIndices(header.entry_vertex_indices);
         return graph;
     }

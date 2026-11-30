@@ -71,6 +71,7 @@ class DynamicGraph : public deglib::graph::MutableGraph {
           feature_space_(feature_space),
           visited_list_pool_(std::make_unique<VisitedListPool>(1, chunk_capacity_)) {
         if (edges_per_vertex % 2 != 0) throw std::invalid_argument("edges_per_vertex must be even.");
+        initAoSPrefetch(feature_space_);
     }
 
     /**
