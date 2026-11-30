@@ -119,10 +119,16 @@ struct alignas(64) SearchWorkspace {
     std::unique_ptr<VisitedList> visited_list;  ///< Per-workspace visited table (avoids VisitedListPool mutex per query).
 
     /// Returns a reset VisitedList sized for at least `num_elements` vertices without pool locking.
-    [[nodiscard]] VisitedList* acquire_visited_list(size_t num_elements) {
+    [[nodiscard]] VisitedList* acquire_visited_list(size_t num_elements, size_t max_capacity = 0) {
         const uint32_t needed = static_cast<uint32_t>(num_elements);
         if (!visited_list || visited_list->num_elements() < needed) {
-            visited_list = std::make_unique<VisitedList>(needed);
+            const uint64_t old_cap = visited_list ? visited_list->num_elements() : 0;
+            uint64_t grown = std::max<uint64_t>(needed, old_cap * 2);
+            if (max_capacity >= needed) {
+                grown = std::min<uint64_t>(grown, max_capacity);
+            }
+            const uint32_t next_cap = static_cast<uint32_t>(std::min<uint64_t>(std::numeric_limits<uint32_t>::max(), grown));
+            visited_list = std::make_unique<VisitedList>(next_cap);
         } else {
             visited_list->reset();
         }
@@ -771,11 +777,8 @@ class InternalGraph {
               po(self.getPo()),
               prefetch_bytes(static_cast<size_t>(self.getPl()) * deglib::memory::L1_CACHE_LINE_SIZE) {}
 
-        inline void operator()(
-            std::span<const uint32_t> neighbors,
-            std::span<const void* const> features,
-            std::invocable<uint32_t, float> auto&& on_neighbor
-        ) const {
+        inline void
+        operator()(std::span<const uint32_t> neighbors, std::span<const void* const> features, std::invocable<uint32_t, float> auto&& on_neighbor) const {
             const size_t count = neighbors.size();
             if (use_batch) {
                 alignas(64) float distances[256];
@@ -825,7 +828,7 @@ class InternalGraph {
         const auto dist_func_param = self.feature_space_.get_dist_func_param();
 
         // set of checked vertex ids
-        auto* vl = ws.acquire_visited_list(vertex_count);
+        auto* vl = ws.acquire_visited_list(vertex_count, self.capacity());
         auto* checked_ids = vl->get_visited();
         const auto checked_ids_tag = vl->get_tag();
 
@@ -935,39 +938,35 @@ class InternalGraph {
             }
 
             const size_t n = static_cast<size_t>(good_neighbor_count);
-            evaluate(
-                {good_neighbors, n},
-                {good_features, n},
-                [&](const uint32_t neighbor_index, const float neighbor_distance) {
-                    // check the neighborhood of this vertex later, if its good enough
-                    if (neighbor_distance <= exploration_radius) {
-                        next_vertices.emplace(neighbor_index, neighbor_distance);
-                        deglib::memory::prefetch(
-                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                        );
+            evaluate({good_neighbors, n}, {good_features, n}, [&](const uint32_t neighbor_index, const float neighbor_distance) {
+                // check the neighborhood of this vertex later, if its good enough
+                if (neighbor_distance <= exploration_radius) {
+                    next_vertices.emplace(neighbor_index, neighbor_distance);
+                    deglib::memory::prefetch(
+                        reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                    );
 
-                        // remember the vertex, if its better than the worst in the result list
-                        if (neighbor_distance < radius) {
-                            bool insert = true;
-                            if constexpr (use_filter) {
-                                insert = filter->is_valid(self.label_by_index(neighbor_index));
-                            }
-                            if (insert) {
-                                if (results.size() < k) {
-                                    results.emplace(neighbor_index, neighbor_distance);
-                                    if (results.size() == k) {
-                                        radius = results.top().getDistance();
-                                        exploration_radius = radius * ((radius < 0) ? (1 - eps) : (1 + eps));
-                                    }
-                                } else {
-                                    radius = results.replace_top(neighbor_index, neighbor_distance).getDistance();
+                    // remember the vertex, if its better than the worst in the result list
+                    if (neighbor_distance < radius) {
+                        bool insert = true;
+                        if constexpr (use_filter) {
+                            insert = filter->is_valid(self.label_by_index(neighbor_index));
+                        }
+                        if (insert) {
+                            if (results.size() < k) {
+                                results.emplace(neighbor_index, neighbor_distance);
+                                if (results.size() == k) {
+                                    radius = results.top().getDistance();
                                     exploration_radius = radius * ((radius < 0) ? (1 - eps) : (1 + eps));
                                 }
+                            } else {
+                                radius = results.replace_top(neighbor_index, neighbor_distance).getDistance();
+                                exploration_radius = radius * ((radius < 0) ? (1 - eps) : (1 + eps));
                             }
                         }
                     }
                 }
-            );
+            });
 
             dist_count += static_cast<uint32_t>(good_neighbor_count);
             if constexpr (use_max_distance_count) {
@@ -1040,7 +1039,7 @@ class InternalGraph {
         const auto dist_func_param = self.feature_space_.get_dist_func_param();
 
         // set of checked vertex ids
-        auto* vl = ws.acquire_visited_list(vertex_count);
+        auto* vl = ws.acquire_visited_list(vertex_count, self.capacity());
         auto* checked_ids = vl->get_visited();
         const auto checked_ids_tag = vl->get_tag();
 
@@ -1121,25 +1120,21 @@ class InternalGraph {
             }
 
             const size_t n = static_cast<size_t>(good_neighbor_count);
-            evaluate(
-                {good_neighbors, n},
-                {good_features, n},
-                [&](const uint32_t neighbor_index, const float dist) {
-                    // check the neighborhood of this vertex later, if its good enough
-                    if (dist <= radius) {
-                        next_vertices.emplace(neighbor_index, dist);
-                        deglib::memory::prefetch(
-                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                        );
-                    }
-
-                    if constexpr (use_filter) {
-                        if (filter->is_valid(self.label_by_index(neighbor_index))) valid_results.insert(neighbor_index, dist);
-                    } else {
-                        valid_results.insert(neighbor_index, dist);
-                    }
+            evaluate({good_neighbors, n}, {good_features, n}, [&](const uint32_t neighbor_index, const float dist) {
+                // check the neighborhood of this vertex later, if its good enough
+                if (dist <= radius) {
+                    next_vertices.emplace(neighbor_index, dist);
+                    deglib::memory::prefetch(
+                        reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                    );
                 }
-            );
+
+                if constexpr (use_filter) {
+                    if (filter->is_valid(self.label_by_index(neighbor_index))) valid_results.insert(neighbor_index, dist);
+                } else {
+                    valid_results.insert(neighbor_index, dist);
+                }
+            });
 
             dist_count += static_cast<uint32_t>(good_neighbor_count);
             if constexpr (use_max_distance_count) {
@@ -1193,7 +1188,7 @@ class InternalGraph {
             const auto dist_func_param = self.feature_space_.get_dist_func_param();
 
             // set of checked vertex ids
-            auto* vl = ws.acquire_visited_list(vertex_count);
+            auto* vl = ws.acquire_visited_list(vertex_count, self.capacity());
             auto* checked_ids = vl->get_visited();
             const auto checked_ids_tag = vl->get_tag();
 
@@ -1257,17 +1252,13 @@ class InternalGraph {
                 }
 
                 const size_t n = static_cast<size_t>(good_neighbor_count);
-                evaluate(
-                    {good_neighbors, n},
-                    {good_features, n},
-                    [&](const uint32_t neighbor_index, const float neighbor_distance) {
-                        if (pool.insert(neighbor_index, neighbor_distance)) {
-                            deglib::memory::prefetch(
-                                reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
-                            );
-                        }
+                evaluate({good_neighbors, n}, {good_features, n}, [&](const uint32_t neighbor_index, const float neighbor_distance) {
+                    if (pool.insert(neighbor_index, neighbor_distance)) {
+                        deglib::memory::prefetch(
+                            reinterpret_cast<const char*>(self.neighbors_by_index(neighbor_index)), static_cast<size_t>(nl) * deglib::memory::L1_CACHE_LINE_SIZE
+                        );
                     }
-                );
+                });
 
                 dist_count += static_cast<uint32_t>(good_neighbor_count);
                 if constexpr (use_max_distance_count) {

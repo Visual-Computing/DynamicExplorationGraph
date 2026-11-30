@@ -80,7 +80,7 @@ inline void create_graph(
 
     auto builder = deglib::builder::EvenRegularGraphBuilder(graph, rnd, lid, k_ext, eps_ext, k_opt, eps_opt, i_opt, improve_tries);
     builder.setThreadCount(thread_count);
-    builder.setBatchSize(10, 10);
+    builder.setBatchSize(32, 10);
 
     auto base_size = uint32_t(repository.size());
     auto addEntry = [&builder, &repository, feature_byte_size](auto idx) {

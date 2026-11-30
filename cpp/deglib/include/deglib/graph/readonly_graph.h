@@ -265,6 +265,7 @@ class ReadOnlyGraph : public InternalGraph {
     }
 
     [[nodiscard]] uint32_t size() const noexcept override { return vertex_count_; }
+    [[nodiscard]] uint32_t capacity() const noexcept { return vertex_count_; }
     [[nodiscard]] uint8_t getEdgesPerVertex() const noexcept override { return edges_per_vertex_; }
     [[nodiscard]] const deglib::distances::FloatSpace& getFeatureSpace() const noexcept override { return feature_space_; }
 
