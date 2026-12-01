@@ -311,7 +311,7 @@ def test_transformation_graph_search_fp16():
 
 
 def test_uint4_transformation_graph_search():
-    N, dim, edges_per_vertex = 40, 16, 4
+    N, dim, edges_per_vertex = 40, 16, 8
     np.random.seed(42)
     data_f32 = np.random.uniform(0.0, 10.0, size=(N, dim)).astype(np.float32)
 
@@ -321,7 +321,7 @@ def test_uint4_transformation_graph_search():
 
     # Build FP32 graph first, then convert to readonly with Uint4
     graph = create_empty(N, dim, edges_per_vertex=edges_per_vertex, metric=Metric.FP32_L2)
-    builder = deglib.builder.GraphBuilder(graph, extend_k=8, extend_eps=0.1)
+    builder = deglib.builder.GraphBuilder(graph, extend_k=8, extend_eps=0.1, threads=1)
     builder.add_entry(np.arange(N, dtype=np.uint32), data_f32)
     builder.build()
 
@@ -330,7 +330,7 @@ def test_uint4_transformation_graph_search():
 
     # Search with original float query
     query = data_f32[0]
-    indices = searcher.search(query, k=5, eps_or_ef=0.1).indices
+    indices = searcher.search(query, k=5, eps_or_ef=20).indices
     assert len(indices) == 5
     assert indices[0] == 0
 

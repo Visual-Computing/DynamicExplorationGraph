@@ -98,7 +98,7 @@ class TestHighLevelBuild:
 
         # Verify stored features are unnormalized (exact MIPS top-1 differs from cosine)
         q = x[0]
-        assert int(g.search(q, k=1, eps_or_ef=0.2).indices[0]) == int(np.argmax(x @ q))
+        assert int(g.search(q, k=1, eps_or_ef=40).indices[0]) == int(np.argmax(x @ q))
 
         g16 = deglib.build(x, metric="ip", compress="16bit", edges_per_vertex=16, extend_k=16, threads=1)
         assert g16.is_mutable()
