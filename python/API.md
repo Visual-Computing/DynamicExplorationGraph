@@ -259,7 +259,7 @@ deglib.searcher(
 ) -> Searcher
 ```
 
-Wraps `graph` (optionally compressing first via `deglib.compress`) in an optimized `ReadOnlyGraph`-backed `Searcher`. Compared to `graph.search(...)`, `Searcher` adds a compact `ReadOnlyGraph` layout and, when `optimize=True`, tunes K-Means entry-point routing and memory prefetching for both graph traversal and reranking.
+Wraps `graph` (optionally compressing first via `deglib.compress`) in an optimized `ReadOnlyGraph`-backed `Searcher`. Compared to `graph.search(...)`, `Searcher` adds a compact `ReadOnlyGraph` layout and, when `optimize=True`, tunes cache-adaptive e-means entry-point routing and memory prefetching for both graph traversal and reranking.
 
 > **Memory & Ownership:** When `graph` is already a `ReadOnlyGraph` and `compress=None`, `searcher.graph` shares `graph` zero-copy (`searcher.graph is graph`). When `graph` is mutable or `compress` is set, a new `ReadOnlyGraph` is allocated for `searcher.graph` (drop `graph` if you no longer need the mutable/uncompressed copy in RAM).
 
@@ -271,7 +271,7 @@ Wraps `graph` (optionally compressing first via `deglib.compress`) in an optimiz
   - `Reranker`: Prebuilt `Reranker` (from `deglib.reranker` or `deglib.reranker_with_data`).
   - `True`: Automatically extracts a `"16bit"` reranker from `graph` before compression (requires an uncompressed `FP32` or `FP16` `graph`).
   - `str` or `Metric` (e.g. `"8bit"`, `"16bit"`, `"32bit"`, `Metric.Int8_L2`): Automatically builds a reranker with that precision from `graph` via `deglib.reranker` before compression.
-- **`optimize`**: If `True`, runs `searcher.optimize(threads=threads)` (K-Means routing entry points and prefetch tuning).
+- **`optimize`**: If `True`, runs `searcher.optimize(threads=threads)` (cache-adaptive e-means routing entry points and prefetch tuning).
 - **`threads`**: Worker thread count for compression and optimization (`0` uses all CPU cores).
 
 **Returns:** `Searcher` ready for `searcher.search(...)`.
@@ -696,8 +696,8 @@ searcher.graph -> DynamicExplorationGraph
 searcher.normalize_query -> bool  # get/set
 
 searcher.optimize(
-    n_clusters: int = 256,
-    n_iter: int = 20,
+    n_clusters: int = 128,
+    n_iter: int = 3,
     sample_size: int = 0,
     threads: int = 0,
     use_routing: bool = True,

@@ -35,13 +35,13 @@ DEFAULT_NUM_RUNS = 20
 DEFAULT_COMPRESS = "16bit"
 
 # --- 2. 16bit search defaults (FP16_InnerProduct + auto MIPS_SCALED, no reranker) ---
-DEFAULT_16BIT_EPS_LIST = [0.0056, 0.0057, 0.0058, 0.0059, 0.0060]
+DEFAULT_16BIT_EPS_LIST = [0.0058, 0.00585, 0.0059, 0.00595, 0.0060]
 DEFAULT_16BIT_RERANKER = None
 DEFAULT_16BIT_RERANK_FACTOR = 1.0
 DEFAULT_16BIT_MAX_DIST = 0
 
 # --- 3. 8bit search defaults (Int8_InnerProduct + FP16 reranker, ~60k QPS @ ~80% Recall@30) ---
-DEFAULT_8BIT_EPS_LIST = [0.11, 0.12, 0.13, 0.14]
+DEFAULT_8BIT_EPS_LIST = [0.10, 0.105, 0.11, 0.115, 0.12, 0.125, 0.13]
 DEFAULT_8BIT_RERANKER = "16bit"
 DEFAULT_8BIT_RERANK_FACTOR = 1.6
 DEFAULT_8BIT_MAX_DIST = 6000
@@ -82,7 +82,7 @@ def plot_mips_results(
     ax.plot(recalls, qps_list, marker="o", color="#C44E52", linewidth=2, markersize=7, label=f"DEG MIPS ({compress})")
     for r, qps, eps in zip(recalls, qps_list, eps_list):
         ax.annotate(
-            f"eps={eps:.4f}\n({r * 100.0:.2f}%)",
+            f"eps={eps:.5f}".rstrip("0").rstrip(".") + f"\n({r * 100.0:.2f}%)",
             xy=(r, qps),
             xytext=(7, -10),
             textcoords="offset points",
@@ -190,7 +190,7 @@ def construct_and_search_mips(
         recalls.append(recall)
         qps_list.append(qps)
         print(
-            f"  eps={eps:.4f} (md={max_dist}, rf={rerank_factor:.2f}) | "
+            f"  eps={eps:.5f} (md={max_dist}, rf={rerank_factor:.2f}) | "
             f"Recall@{k_top}: {recall * 100.0:6.2f}% | {med_s * 1000.0:5.1f}ms | QPS: {qps:8.1f}"
         )
 

@@ -8,6 +8,7 @@
 #include "deglib/distance/fp16.h"
 #include "deglib/distances.h"
 #include "deglib/graph/internal_graph.h"
+#include "deglib/utils/cpu.h"
 #include "deglib/utils/memory.h"
 
 #include <algorithm>
@@ -558,6 +559,115 @@ class EntrySelector {
         const auto dist_func = float_space.get_dist_func();
         const auto strided_dist_func = float_space.get_strided_dist_func();
         const auto dist_param = float_space.get_dist_func_param();
+
+        clear();
+
+        // Use cache-adaptive 2-level e-means routing (64x64 or 32x32) when the shared table fits in L3/4
+        // and the per-query active working set (k_coarse + 2 * k_fine) fits in L2; otherwise fall back to 1-level flat.
+        const size_t native_bytes = graph_ ? graph_->getFeatureSpace().get_data_size() : 0;
+        const size_t native_stride = (native_bytes + 63u) & ~size_t{63};
+        uint32_t k_coarse = 0;
+        uint32_t k_fine = 0;
+        if (graph_ && native_stride > 0 && n_clusters >= 64 && candidate_features.size() >= 1024) {
+            const auto& cache = deglib::cpu::cache_info();
+            const size_t l3_budget = cache.l3_bytes / 4u;
+            const size_t l2_budget = cache.l2_bytes;
+            if (candidate_features.size() >= 4096 && (4096u * native_stride) <= l3_budget && (192u * native_stride) <= l2_budget) {
+                k_coarse = 64;
+                k_fine = 64;
+            } else if ((1024u * native_stride) <= l3_budget && (96u * native_stride) <= l2_budget) {
+                k_coarse = 32;
+                k_fine = 32;
+            }
+        }
+        if (k_coarse > 0) {
+
+            auto dist_cb = [dist_func, dist_param](const float* a, const float* b) -> float { return dist_func(a, b, dist_param); };
+            auto strided_cb = [strided_dist_func, dist_param](const void* q, const void* targets, size_t stride, size_t count, float* out) {
+                strided_dist_func(q, targets, stride, count, dist_param, out, 1, stride);
+            };
+
+            // Level 1: coarse medoids (deduplicated)
+            auto coarse_pos = cluster::emeans_medoids(
+                candidate_features, dim, dist_cb, strided_cb, k_coarse, static_cast<double>(n_iter), seed, threads, /*spherical=*/!is_l2
+            );
+            std::sort(coarse_pos.begin(), coarse_pos.end());
+            coarse_pos.erase(std::unique(coarse_pos.begin(), coarse_pos.end()), coarse_pos.end());
+            coarse_entries_.clear();
+            coarse_entries_.reserve(coarse_pos.size());
+            for (const uint32_t pos : coarse_pos) coarse_entries_.push_back(candidate_ids[pos]);
+
+            // Align FP32 coarse vectors to assign candidate rows into coarse buckets
+            constexpr size_t kAlign = 64;
+            const size_t f32_bytes = static_cast<size_t>(dim) * sizeof(float);
+            const size_t f32_stride = (f32_bytes + kAlign - 1) & ~(kAlign - 1);
+            std::vector<std::byte> f32_buf(coarse_pos.size() * f32_stride + kAlign);
+            void* fp = f32_buf.data();
+            size_t fsp = f32_buf.size();
+            auto* aligned_f32_coarse = static_cast<std::byte*>(std::align(kAlign, coarse_pos.size() * f32_stride, fp, fsp));
+            std::memset(aligned_f32_coarse, 0, coarse_pos.size() * f32_stride);
+            for (size_t c = 0; c < coarse_pos.size(); ++c) {
+                std::memcpy(aligned_f32_coarse + c * f32_stride, candidate_features[coarse_pos[c]], f32_bytes);
+            }
+
+            std::vector<uint32_t> bucket_of(candidate_features.size(), 0);
+            deglib::concurrent::parallel_batch_for(
+                0, candidate_features.size(), std::max<size_t>(1, threads),
+                [&](size_t b, size_t e, size_t) {
+                    float dists[64];
+                    for (size_t i = b; i < e; ++i) {
+                        strided_dist_func(candidate_features[i], aligned_f32_coarse, f32_stride, coarse_pos.size(), dist_param, dists, 1, f32_stride);
+                        uint32_t best_c = 0;
+                        float best_d = dists[0];
+                        for (uint32_t c = 1; c < coarse_pos.size(); ++c) {
+                            if (dists[c] < best_d) {
+                                best_d = dists[c];
+                                best_c = c;
+                            }
+                        }
+                        bucket_of[i] = best_c;
+                    }
+                },
+                16
+            );
+
+            std::vector<std::vector<uint32_t>> bucket_rows(coarse_pos.size());
+            for (size_t i = 0; i < candidate_features.size(); ++i) bucket_rows[bucket_of[i]].push_back(static_cast<uint32_t>(i));
+
+            // Level 2: fine medoids per coarse bucket (parallel across buckets)
+            fine_entries_.assign(coarse_pos.size(), {});
+            deglib::concurrent::parallel_for(0, coarse_pos.size(), std::max<size_t>(1, threads), [&](size_t b, size_t) {
+                const auto& idxs = bucket_rows[b];
+                if (idxs.empty()) {
+                    fine_entries_[b] = {coarse_entries_[b]};
+                } else if (idxs.size() <= k_fine) {
+                    fine_entries_[b].reserve(idxs.size());
+                    for (uint32_t ri : idxs) fine_entries_[b].push_back(candidate_ids[ri]);
+                } else {
+                    std::vector<const float*> brows(idxs.size());
+                    for (size_t i = 0; i < idxs.size(); ++i) brows[i] = candidate_features[idxs[i]];
+                    auto fpos = cluster::emeans_medoids(
+                        brows, dim, dist_cb, strided_cb, k_fine, static_cast<double>(n_iter), seed + static_cast<uint32_t>(b), 1, /*spherical=*/!is_l2
+                    );
+                    std::sort(fpos.begin(), fpos.end());
+                    fpos.erase(std::unique(fpos.begin(), fpos.end()), fpos.end());
+                    fine_entries_[b].reserve(fpos.size());
+                    for (uint32_t fp_i : fpos) fine_entries_[b].push_back(candidate_ids[idxs[fp_i]]);
+                }
+            });
+
+            // Flatten all fine entry IDs into entries_ for exclusion/inspection
+            entries_.clear();
+            for (const auto& bucket : fine_entries_) {
+                entries_.insert(entries_.end(), bucket.begin(), bucket.end());
+            }
+            two_level_ = true;
+            k_coarse_ = static_cast<uint32_t>(coarse_entries_.size());
+            k_fine_ = k_fine;
+            update_two_level_features();
+            return;
+        }
+
         const auto positions = cluster::emeans_medoids(
             candidate_features, dim,
             [dist_func, dist_param](const float* a, const float* b) -> float { return dist_func(a, b, dist_param); },
@@ -592,6 +702,79 @@ class EntrySelector {
             out.push_back(0);
             return;
         }
+
+        if (two_level_ && aligned_medoids_ != nullptr && medoid_stride_ > 0 && coarse_entries_.size() >= 2) {
+            const auto& feature_space = graph_->getFeatureSpace();
+            const auto sdf = feature_space.get_strided_dist_func();
+            const auto dist_param = feature_space.get_dist_func_param();
+            const size_t stride = medoid_stride_;
+            const size_t pf_bytes = (pl_ > 0) ? static_cast<size_t>(pl_) * deglib::memory::L1_CACHE_LINE_SIZE : stride;
+
+            float cdists[64];
+            sdf(query.data(), aligned_medoids_, stride, coarse_entries_.size(), dist_param, cdists, po_, pf_bytes);
+
+            size_t c1 = 0, c2 = 1;
+            float cd1 = cdists[0], cd2 = cdists[1];
+            if (cd2 < cd1) {
+                std::swap(cd1, cd2);
+                std::swap(c1, c2);
+            }
+            for (size_t i = 2; i < coarse_entries_.size(); ++i) {
+                if (cdists[i] < cd1) {
+                    cd2 = cd1;
+                    c2 = c1;
+                    cd1 = cdists[i];
+                    c1 = i;
+                } else if (cdists[i] < cd2) {
+                    cd2 = cdists[i];
+                    c2 = i;
+                }
+            }
+
+            float fdists[64];
+            if (count <= 2) {
+                uint32_t ep1 = 0, ep2 = 0;
+                float d1 = std::numeric_limits<float>::max(), d2 = std::numeric_limits<float>::max();
+                for (const size_t cb : {c1, c2}) {
+                    const auto& fi = fine_entries_[cb];
+                    const std::byte* fbase = fine_aligned_[cb];
+                    sdf(query.data(), fbase, stride, fi.size(), dist_param, fdists, po_, pf_bytes);
+                    for (size_t i = 0; i < fi.size(); ++i) {
+                        const float d = fdists[i];
+                        if (d < d1) {
+                            if (fi[i] != ep1) {
+                                d2 = d1;
+                                ep2 = ep1;
+                            }
+                            d1 = d;
+                            ep1 = fi[i];
+                        } else if (d < d2 && fi[i] != ep1) {
+                            d2 = d;
+                            ep2 = fi[i];
+                        }
+                    }
+                }
+                out.push_back(ep1);
+                if (count == 2 && d2 < std::numeric_limits<float>::max() && ep2 != ep1) out.push_back(ep2);
+                return;
+            }
+
+            std::vector<std::pair<float, uint32_t>> scored;
+            scored.reserve(fine_entries_[c1].size() + fine_entries_[c2].size());
+            for (const size_t cb : {c1, c2}) {
+                const auto& fi = fine_entries_[cb];
+                sdf(query.data(), fine_aligned_[cb], stride, fi.size(), dist_param, fdists, po_, pf_bytes);
+                for (size_t i = 0; i < fi.size(); ++i) scored.emplace_back(fdists[i], fi[i]);
+            }
+            const size_t take = std::min(count, scored.size());
+            std::nth_element(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(take), scored.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            scored.resize(take);
+            std::sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            out.reserve(take);
+            for (const auto& s : scored) out.push_back(s.second);
+            return;
+        }
+
         if (entries_.size() <= count) {
             out.assign(entries_.begin(), entries_.end());
             return;
@@ -683,6 +866,9 @@ class EntrySelector {
 
     [[nodiscard]] int32_t getPo() const noexcept { return po_; }
     [[nodiscard]] int32_t getPl() const noexcept { return pl_; }
+    [[nodiscard]] bool is_two_level() const noexcept { return two_level_; }
+    [[nodiscard]] uint32_t coarse_count() const noexcept { return k_coarse_; }
+    [[nodiscard]] uint32_t fine_count() const noexcept { return k_fine_; }
 
   private:
     void setPrefetch(int32_t po, int32_t pl) noexcept {
@@ -757,9 +943,16 @@ class EntrySelector {
     /** Drop all stored medoids -> has_entries() becomes false (forces the static-entry path). */
     void clear() {
         entries_.clear();
+        coarse_entries_.clear();
+        fine_entries_.clear();
+        fine_features_.clear();
+        fine_aligned_.clear();
         medoid_features_.clear();
         aligned_medoids_ = nullptr;
         medoid_stride_ = 0;
+        two_level_ = false;
+        k_coarse_ = 0;
+        k_fine_ = 0;
         po_ = 0;
         pl_ = 0;
     }
@@ -767,9 +960,16 @@ class EntrySelector {
   private:
     const deglib::graph::InternalGraph* graph_ = nullptr;
     std::vector<uint32_t> entries_;
+    std::vector<uint32_t> coarse_entries_;
+    std::vector<std::vector<uint32_t>> fine_entries_;
+    std::vector<std::vector<std::byte>> fine_features_;
+    std::vector<const std::byte*> fine_aligned_;
     std::vector<std::byte> medoid_features_;
     const std::byte* aligned_medoids_ = nullptr;
     size_t medoid_stride_ = 0;
+    bool two_level_ = false;
+    uint32_t k_coarse_ = 0;
+    uint32_t k_fine_ = 0;
     int32_t po_ = 0;
     int32_t pl_ = 0;
 
@@ -777,8 +977,47 @@ class EntrySelector {
         if (entries.size() > kMaxMedoids) {
             throw std::invalid_argument("EntrySelector: maximum number of medoids is 512");
         }
+        clear();
         entries_ = std::move(entries);
         update_medoid_features();
+    }
+
+    void update_two_level_features() {
+        aligned_medoids_ = nullptr;
+        medoid_stride_ = 0;
+        medoid_features_.clear();
+        fine_features_.clear();
+        fine_aligned_.clear();
+        if (!graph_ || coarse_entries_.empty()) return;
+
+        const size_t bytes = graph_->getFeatureSpace().get_data_size();
+        if (bytes == 0) return;
+
+        constexpr size_t kAlignment = 64;
+        const size_t stride = (bytes + kAlignment - 1) & ~(kAlignment - 1);
+
+        auto pack_aligned = [&](const std::vector<uint32_t>& ids, std::vector<std::byte>& storage) -> const std::byte* {
+            const size_t total = ids.size() * stride;
+            storage.resize(total + kAlignment);
+            void* ptr = storage.data();
+            size_t sp = storage.size();
+            auto* ab = static_cast<std::byte*>(std::align(kAlignment, total, ptr, sp));
+            if (ab == nullptr) throw std::runtime_error("EntrySelector: failed to align feature storage");
+            std::memset(ab, 0, total);
+            for (size_t i = 0; i < ids.size(); ++i) {
+                std::memcpy(ab + i * stride, graph_->getFeatureVector(ids[i]), bytes);
+            }
+            return ab;
+        };
+
+        aligned_medoids_ = pack_aligned(coarse_entries_, medoid_features_);
+        fine_features_.resize(fine_entries_.size());
+        fine_aligned_.resize(fine_entries_.size(), nullptr);
+        for (size_t b = 0; b < fine_entries_.size(); ++b) {
+            fine_aligned_[b] = pack_aligned(fine_entries_[b], fine_features_[b]);
+        }
+        medoid_stride_ = stride;
+        optimize_prefetch();
     }
 
     void update_medoid_features() {

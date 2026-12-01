@@ -1,5 +1,32 @@
 # Release Notes
 
+## deglib v0.3.3 (under development)
+
+### Overview
+deglib v0.3.3 makes **graph building**, **entry-point routing**, and **4-bit quantized search faster**, adds **8-bit and 4-bit L1 (Manhattan) metrics** (`Uint8_L1` and `Uint4_L1`), improves **multi-threaded batch search** and **unnormalized inner-product (`metric="ip"`) quality**, makes **`seed` fully deterministic across presorting and graph building**, and removes redundant `Int4_L2` / `Int8_L2` metrics.
+
+### 🚀 What's New & Improved
+* **Cache-Adaptive 2-Level E-Means Entry Routing (`Searcher.optimize`):**
+  * Replaced Lloyd K-Means with strided **e-means** (`n_clusters=128`, `n_iter=3`) and automatic **cache-adaptive 2-level routing** (`64×64` / `32×32`, sized to the host CPU's L2/L3 cache via runtime cache detection, with automatic 1-level fallback for very wide vectors). Speeds up `Searcher.optimize()` and improves query throughput (up to **~5–13%** higher QPS at low `ef` with higher recall across 1–8 threads).
+* **Faster Graph Building:**
+  * `deglib.build(...)` and dynamic graph updates now avoid repeated internal memory reallocations as the graph grows and use cache prefetching tuned for mutable graphs, speeding up multi-threaded graph construction (up to **~14%** faster on `float32` datasets) while preserving full `Searcher` query speed when loading or converting graphs.
+* **Faster 4-Bit Search:**
+  * `4-bit` search (`compress="4bit"`, `Metric.Uint4_L2`, `Metric.Uint4_InnerProduct`, and `Metric.Int4_InnerProduct`) is faster (up to **~3–8%** higher throughput at high recall) with identical accuracy.
+* **New L1 (Manhattan) Metrics (`Uint4_L1` & `Uint8_L1`):**
+  * Added `Metric.Uint4_L1` and `Metric.Uint8_L1` (also via `Metric.resolve("uint4", "l1")` / `Metric.resolve("uint8", "l1")`) for fast L1 search and `FP16`-reranked pipelines.
+* **Faster Multi-Threaded Batch Search:**
+  * Parallel `search(..., threads=...)` calls run with lower per-call overhead across queries.
+* **Improved Unnormalized Inner-Product (`metric="ip"`) Search:**
+  * Better graph quality when building on unnormalized inner-product data and improved `16bit` / `32bit` IP search accuracy.
+* **Reproducible Presorting:**
+  * `deglib.build(..., seed=...)` and `deglib.presort(..., seed=...)` now apply the given `seed` to presorting as well.
+
+### ⚠️ Breaking Changes
+* **Removed `Metric.Int4_L2` and `Metric.Int8_L2`:**
+  * Use `Metric.Uint4_L2` and `Metric.Uint8_L2` instead (`Metric.Int4_InnerProduct` and `Metric.Int8_InnerProduct` remain unchanged).
+
+---
+
 ## deglib v0.3.2
 
 ### Overview

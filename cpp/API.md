@@ -843,9 +843,11 @@ public:
     bool normalize_query() const noexcept;
     void set_normalize_query(bool val) noexcept;
 
+    /// Fit cache-adaptive e-means entry routing (2-level 64x64 / 32x32 sized to host L2/L3 cache, or 1-level flat)
+    /// and auto-tune routing, reranker, and graph traversal prefetching.
     void optimize(
         uint32_t n_clusters = 128,
-        uint32_t n_iter = 15,
+        uint32_t n_iter = 3,
         size_t sample_size = 0,
         size_t threads = 0,
         bool use_routing = true
@@ -1290,6 +1292,16 @@ bool has_avx512_fp16();
 
 /// Runtime FP16 support check (F16C half-precision conversion)
 bool has_fp16();
+
+/// Detected host CPU data cache sizes in bytes (L1D, L2, L3)
+struct CacheInfo {
+    size_t l1d_bytes;
+    size_t l2_bytes;
+    size_t l3_bytes;
+};
+
+/// Cached runtime query of the host CPU's L1D, L2, and L3 cache sizes
+const CacheInfo& cache_info();
 
 /// Returns string representation ("Auto", "Scalar", "AVX2", "AVX2_VNNI", "AVX512", "AVX512_VNNI")
 const char* instruction_set_to_string(InstructionSet inst);

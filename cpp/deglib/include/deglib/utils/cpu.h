@@ -2,8 +2,26 @@
 
 #include "deglib/config.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__linux__)
+#include <fstream>
+#include <string>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 namespace deglib::cpu {
 
@@ -95,6 +113,103 @@ inline bool has_avx512_vnni() { return detail::features().avx512_vnni; }
 inline bool has_avx512_vpopcntdq() { return detail::features().avx512_vpopcntdq; }
 inline bool has_avx512_fp16() { return detail::features().avx512_fp16; }
 inline bool has_fp16() { return detail::features().fp16; }
+
+// Per-core / per-CCX CPU cache sizes in bytes (detected once and cached).
+struct CacheInfo {
+    size_t l1d_bytes = 32u * 1024u;
+    size_t l2_bytes = 512u * 1024u;
+    size_t l3_bytes = 16u * 1024u * 1024u;
+};
+
+namespace detail {
+
+inline CacheInfo detect_cache_info() {
+    CacheInfo info;
+#if defined(_WIN32)
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationCache, nullptr, &len);
+    if (len > 0) {
+        std::vector<uint8_t> buf(len);
+        if (GetLogicalProcessorInformationEx(RelationCache, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &len)) {
+            size_t max_l1 = 0, max_l2 = 0, max_l3 = 0;
+            DWORD offset = 0;
+            while (offset < len) {
+                const auto* rec = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + offset);
+                if (rec->Relationship == RelationCache) {
+                    const auto& c = rec->Cache;
+                    if (c.Level == 1 && (c.Type == CacheData || c.Type == CacheUnified)) {
+                        max_l1 = std::max<size_t>(max_l1, c.CacheSize);
+                    } else if (c.Level == 2) {
+                        max_l2 = std::max<size_t>(max_l2, c.CacheSize);
+                    } else if (c.Level == 3) {
+                        max_l3 = std::max<size_t>(max_l3, c.CacheSize);
+                    }
+                }
+                offset += rec->Size;
+            }
+            if (max_l1 > 0) info.l1d_bytes = max_l1;
+            if (max_l2 > 0) info.l2_bytes = max_l2;
+            if (max_l3 > 0) info.l3_bytes = max_l3;
+        }
+    }
+#elif defined(__linux__)
+    auto parse_size = [](const std::string& s) -> size_t {
+        if (s.empty()) return 0;
+        size_t mul = 1;
+        std::string num = s;
+        if (num.back() == 'K' || num.back() == 'k') {
+            mul = 1024u;
+            num.pop_back();
+        } else if (num.back() == 'M' || num.back() == 'm') {
+            mul = 1024u * 1024u;
+            num.pop_back();
+        }
+        try {
+            return static_cast<size_t>(std::stoull(num)) * mul;
+        } catch (...) {
+            return 0;
+        }
+    };
+    size_t max_l1 = 0, max_l2 = 0, max_l3 = 0;
+    for (int idx = 0; idx < 8; ++idx) {
+        const std::string base = "/sys/devices/system/cpu/cpu0/cache/index" + std::to_string(idx);
+        std::ifstream f_lvl(base + "/level");
+        std::ifstream f_type(base + "/type");
+        std::ifstream f_sz(base + "/size");
+        int level = 0;
+        std::string type, sz_str;
+        if (!(f_lvl >> level) || !(f_type >> type) || !(f_sz >> sz_str)) continue;
+        const size_t bytes = parse_size(sz_str);
+        if (level == 1 && (type == "Data" || type == "Unified")) {
+            max_l1 = std::max(max_l1, bytes);
+        } else if (level == 2) {
+            max_l2 = std::max(max_l2, bytes);
+        } else if (level == 3) {
+            max_l3 = std::max(max_l3, bytes);
+        }
+    }
+    if (max_l1 > 0) info.l1d_bytes = max_l1;
+    if (max_l2 > 0) info.l2_bytes = max_l2;
+    if (max_l3 > 0) info.l3_bytes = max_l3;
+#elif defined(__APPLE__)
+    auto query_sysctl = [](const char* name) -> size_t {
+        uint64_t val = 0;
+        size_t sz = sizeof(val);
+        return (sysctlbyname(name, &val, &sz, nullptr, 0) == 0) ? static_cast<size_t>(val) : 0;
+    };
+    if (const size_t l1 = query_sysctl("hw.l1dcachesize"); l1 > 0) info.l1d_bytes = l1;
+    if (const size_t l2 = query_sysctl("hw.l2cachesize"); l2 > 0) info.l2_bytes = l2;
+    if (const size_t l3 = query_sysctl("hw.l3cachesize"); l3 > 0) info.l3_bytes = l3;
+#endif
+    return info;
+}
+
+}  // namespace detail
+
+inline const CacheInfo& cache_info() {
+    static const CacheInfo cached = detail::detect_cache_info();
+    return cached;
+}
 
 // Validates the requested InstructionSet against CPU capabilities
 // and resolves Auto to the highest available InstructionSet (AVX512_VNNI, AVX512, AVX2_VNNI, AVX2, or Scalar).

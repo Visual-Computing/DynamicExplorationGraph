@@ -1,4 +1,6 @@
+#include "deglib/builder.h"
 #include "deglib/search/entry_selector.h"
+#include "deglib/utils/cpu.h"
 
 #include <gtest/gtest.h>
 
@@ -153,6 +155,71 @@ TEST(EmeansTest, DeterministicAcrossRepeatedCallsAndClampsExcessClusters) {
 
     const auto clamped = deglib::search::cluster::emeans_medoids(rows, kDim, dist, 100, 2.0, 42, 1, false);
     EXPECT_EQ(clamped.size(), kN);
+}
+
+TEST(EmeansTest, CpuCacheInfoReturnsPlausibleHierarchy) {
+    const auto& c1 = deglib::cpu::cache_info();
+    const auto& c2 = deglib::cpu::cache_info();
+    EXPECT_EQ(&c1, &c2);
+    EXPECT_GE(c1.l1d_bytes, 16u * 1024u);
+    EXPECT_GE(c1.l2_bytes, c1.l1d_bytes);
+    EXPECT_GE(c1.l3_bytes, c1.l2_bytes);
+}
+
+TEST(EmeansTest, EntrySelectorTwoLevelRoutingAndFlatFallback) {
+    constexpr uint32_t kDim = 16;
+    constexpr uint32_t kN = 1200;
+
+    std::mt19937 rng(2025);
+    std::uniform_real_distribution<float> uni(-1.0f, 1.0f);
+    std::vector<float> data(kN * kDim);
+    for (auto& v : data) v = uni(rng);
+
+    auto graph = deglib::builder::build_from_data(std::span<const float>(data), kDim, {}, 8, deglib::distances::Metric::FP32_L2);
+    const auto& internal = graph.internal();
+
+    std::vector<const float*> ptrs(kN);
+    std::vector<uint32_t> ids(kN);
+    for (uint32_t i = 0; i < kN; ++i) {
+        ptrs[i] = reinterpret_cast<const float*>(internal.getFeatureVector(i));
+        ids[i] = i;
+    }
+
+    // 1. Small candidate set (< 1024) stays in 1-level flat mode
+    deglib::search::EntrySelector flat_sel(internal);
+    flat_sel.fit(std::span<const float* const>(ptrs.data(), 200), std::span<const uint32_t>(ids.data(), 200), kDim, true, 64, 3, 42, 2);
+    EXPECT_FALSE(flat_sel.is_two_level());
+    EXPECT_EQ(flat_sel.size(), 64u);
+
+    // 2. Production-sized candidate set (>= 1024, < 4096) activates 32x32 2-level routing
+    deglib::search::EntrySelector two_lvl_sel(internal);
+    two_lvl_sel.fit(ptrs, ids, kDim, true, 128, 3, 42, 2);
+    EXPECT_TRUE(two_lvl_sel.is_two_level());
+    EXPECT_GE(two_lvl_sel.coarse_count(), 16u);
+    EXPECT_LE(two_lvl_sel.coarse_count(), 32u);
+    EXPECT_EQ(two_lvl_sel.fine_count(), 32u);
+    EXPECT_GT(two_lvl_sel.size(), 64u);
+    EXPECT_LE(two_lvl_sel.size(), kN);
+
+    two_lvl_sel.optimize_prefetch(50);
+
+    // Query with an actual fine entry vertex: top_entries(1), (2), (5) must return valid, distinct IDs
+    const uint32_t probe_id = two_lvl_sel.entries().front();
+    const auto probe_bytes = std::span<const std::byte>(internal.getFeatureVector(probe_id), kDim * sizeof(float));
+
+    const auto top1 = two_lvl_sel.top_entries(probe_bytes, 1);
+    ASSERT_EQ(top1.size(), 1u);
+    EXPECT_LT(top1[0], kN);
+
+    const auto top2 = two_lvl_sel.top_entries(probe_bytes, 2);
+    ASSERT_EQ(top2.size(), 2u);
+    EXPECT_NE(top2[0], top2[1]);
+    EXPECT_EQ(top2[0], top1[0]);
+
+    const auto top5 = two_lvl_sel.top_entries(probe_bytes, 5);
+    ASSERT_EQ(top5.size(), 5u);
+    std::unordered_set<uint32_t> uniq(top5.begin(), top5.end());
+    EXPECT_EQ(uniq.size(), 5u);
 }
 
 }  // namespace

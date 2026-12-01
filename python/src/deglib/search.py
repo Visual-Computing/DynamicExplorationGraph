@@ -341,7 +341,7 @@ def rerank(
 class Searcher:
     """
     Native C++ search pipeline coordinating optional query normalization, feature
-    transformation/quantization, K-Means routing, graph traversal, and optional reranking.
+    transformation/quantization, cache-adaptive e-means entry routing, graph traversal, and optional reranking.
     """
 
     def __init__(
@@ -448,7 +448,8 @@ class Searcher:
         use_routing: bool = True,
     ) -> None:
         """
-        Optimize K-Means routing medoids, reranker prefetch, and graph traversal prefetch.
+        Optimize cache-adaptive e-means entry routing (2-level ``64x64`` / ``32x32`` sized to host
+        L2/L3 cache, or 1-level flat), reranker prefetch, and graph traversal prefetch.
         """
         self._searcher_cpp.optimize(
             n_clusters=int(n_clusters),
@@ -598,8 +599,10 @@ def _resolve_rerank_metric(
         if key in ("16bit", "fp16", "float16"):
             target = Metric.FP16_InnerProduct if distance_kind == "InnerProduct" else Metric.FP16_L2
         elif key in ("8bit", "int8", "uint8"):
-            target = Metric.Int8_InnerProduct if (key == "int8" or (key == "8bit" and distance_kind == "InnerProduct")) else (
-                Metric.Uint8_InnerProduct if distance_kind == "InnerProduct" else Metric.Uint8_L2
+            target = (
+                Metric.Int8_InnerProduct
+                if (key == "int8" or (key == "8bit" and distance_kind == "InnerProduct"))
+                else (Metric.Uint8_InnerProduct if distance_kind == "InnerProduct" else Metric.Uint8_L2)
             )
         elif key in ("32bit", "fp32", "float32"):
             target = Metric.FP32_InnerProduct if distance_kind == "InnerProduct" else Metric.FP32_L2
@@ -750,7 +753,9 @@ def reranker_with_data(
         ):
             distance_kind = "InnerProduct"
         else:
-            distance_kind = "InnerProduct" if Metric(int(Metric.resolve(metric))).name.endswith("InnerProduct") else "L2"
+            distance_kind = (
+                "InnerProduct" if Metric(int(Metric.resolve(metric))).name.endswith("InnerProduct") else "L2"
+            )
     else:
         distance_kind = "InnerProduct" if Metric(int(graph.get_metric())).name.endswith("InnerProduct") else "L2"
 
@@ -774,17 +779,13 @@ def reranker_with_data(
                 n_arr = arr.shape[0]
                 is_unit = n_arr >= 2 and is_l2_normalized(arr[: min(n_arr, 1024)])
                 if has_l2n:
-                    target_metric = predict_quantization(
-                        arr, metric=Metric.FP32_InnerProduct, threads=threads
-                    ).metric
+                    target_metric = predict_quantization(arr, metric=Metric.FP32_InnerProduct, threads=threads).metric
                 elif is_unit:
                     target_metric = predict_quantization_normalized(
                         arr, is_cosine=False, metric=Metric.FP32_InnerProduct, threads=threads
                     ).metric
                 elif isinstance(metric, str) and metric.strip().lower() in ("cosine", "normalized"):
-                    target_metric = predict_quantization(
-                        arr, metric=Metric.FP32_InnerProduct, threads=threads
-                    ).metric
+                    target_metric = predict_quantization(arr, metric=Metric.FP32_InnerProduct, threads=threads).metric
                 else:
                     target_metric = Metric.Int8_InnerProduct
     else:
@@ -897,8 +898,8 @@ def searcher(
           Automatically builds a reranker with that precision from ``graph`` via
           :func:`deglib.reranker` before compression.
     optimize : bool, default=True
-        If ``True``, runs ``searcher.optimize(threads=threads)`` (K-Means routing entry points
-        and prefetch tuning). Pass ``optimize=False`` to call ``searcher.optimize(...)`` with
+        If ``True``, runs ``searcher.optimize(threads=threads)`` (cache-adaptive e-means routing
+        entry points and prefetch tuning). Pass ``optimize=False`` to call ``searcher.optimize(...)`` with
         custom ``n_clusters`` / ``use_routing`` settings manually.
     threads : int, default=0
         Number of worker threads for compression and optimization (``0`` = all CPU cores).
@@ -927,9 +928,7 @@ def searcher(
     elif isinstance(reranker, (str, Metric)):
         resolved_reranker = globals()["reranker"](base_graph, compress=reranker, optimize=False, threads=threads)
     else:
-        raise TypeError(
-            f"reranker must be a Reranker, bool, str, Metric, or None, got {type(reranker).__name__}"
-        )
+        raise TypeError(f"reranker must be a Reranker, bool, str, Metric, or None, got {type(reranker).__name__}")
 
     if compress is not None:
         from deglib.graph import compress as compress_graph
