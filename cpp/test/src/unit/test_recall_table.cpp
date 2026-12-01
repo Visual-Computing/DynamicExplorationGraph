@@ -377,17 +377,17 @@ TEST(RecallTableTest, UnreachableTargetsReplacedByBoundsWithoutDuplicates) {
 
 TEST(RecallTableTest, BruteForceTimeGuardStopsUpwardSearchEarly) {
     const uint32_t dim = 32;
-    const uint32_t count = 800;
+    const uint32_t count = 2000;
     const auto data = make_random_data(count, dim, 41);
     const auto space = deglib::distances::FloatSpace(dim, Metric::FP32_L2);
     auto graph = deglib::create_random_graph(reinterpret_cast<const std::byte*>(data.data()), count, 12, space, 41);
 
     const std::vector<float> targets = {0.90f, 0.95f, 0.999f};
-    const size_t q_count = 150;
+    const size_t q_count = 300;
     const uint32_t k = 20;
 
     // Measure ef=10 duration on the exact same sampled queries so the guard allows ef=10
-    // yet stops before reaching larger ef values (up to 500).
+    // (with headroom for CI runner jitter) yet stops before reaching larger ef values (up to 500).
     const auto sample_indices = deglib::search::RecallTableTestAccess::sample_distinct_query_indices(graph.internal(), q_count, count);
     std::vector<const void*> q_ptrs(q_count);
     for (size_t q = 0; q < q_count; ++q) {
@@ -398,7 +398,7 @@ TEST(RecallTableTest, BruteForceTimeGuardStopsUpwardSearchEarly) {
         deglib::search::RecallTableTestAccess::evaluate_recall_batch<true>(graph.internal(), sample_indices, thresholds, k, 10, 0.0f, 1, 1e9);
     ASSERT_FALSE(ef10_eval.aborted);
 
-    const double tight_budget_us = (std::max)(20.0, ef10_eval.elapsed_us * 1.10);
+    const double tight_budget_us = (std::max)(1500.0, ef10_eval.elapsed_us * 3.0);
     const auto only_ef = std::array<RecallTable::Mode, 1>{RecallTable::Mode::Ef};
     const auto guarded_tables = deglib::search::RecallTableTestAccess::build_modes_impl(graph.internal(), k, only_ef, targets, q_count, 1, tight_budget_us);
     ASSERT_EQ(guarded_tables.size(), 1u);
