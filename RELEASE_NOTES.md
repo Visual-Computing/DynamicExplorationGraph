@@ -1,6 +1,6 @@
 # Release Notes
 
-## deglib v0.3.3 (under development)
+## deglib v0.3.3
 
 ### Overview
 deglib v0.3.3 makes **graph building**, **entry-point routing**, and **4-bit quantized search faster**, adds **8-bit and 4-bit L1 (Manhattan) metrics** (`Uint8_L1` and `Uint4_L1`), improves **multi-threaded batch search** and **unnormalized inner-product (`metric="ip"`) quality**, makes **`seed` fully deterministic across presorting and graph building**, and removes redundant `Int4_L2` / `Int8_L2` metrics.
