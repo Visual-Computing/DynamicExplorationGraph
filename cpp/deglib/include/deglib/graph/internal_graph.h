@@ -781,7 +781,7 @@ class InternalGraph {
               dist_func(self.feature_space_.get_dist_func()),
               batch_dist_func(self.feature_space_.get_batch_dist_func()),
               dist_param(self.feature_space_.get_dist_func_param()),
-              use_batch(false),
+              use_batch(self.feature_space_.has_batch4()),
               po(self.getPo()),
               prefetch_bytes(static_cast<size_t>(self.getPl()) * deglib::memory::L1_CACHE_LINE_SIZE) {}
 
