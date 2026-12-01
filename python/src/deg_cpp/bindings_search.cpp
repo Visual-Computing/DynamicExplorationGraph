@@ -217,7 +217,7 @@ class SearcherPy {
     bool get_normalize_query() const noexcept { return searcher_->normalize_query(); }
     void set_normalize_query(bool val) noexcept { searcher_->set_normalize_query(val); }
 
-    void optimize(uint32_t n_clusters = 256, uint32_t n_iter = 20, size_t sample_size = 0, size_t threads = 0, bool use_routing = true) {
+    void optimize(uint32_t n_clusters = 128, uint32_t n_iter = 3, size_t sample_size = 0, size_t threads = 0, bool use_routing = true) {
         nb::gil_scoped_release release;
         searcher_->optimize(n_clusters, n_iter, sample_size, threads, use_routing);
     }
@@ -538,7 +538,7 @@ void bind_search(nb::module_& m) {
             "    SearchResults: Object with zero-copy `.indices`, optional `.distances`, and telemetry counts."
         )
         .def(
-            "optimize", &SearcherPy::optimize, nb::arg("n_clusters") = 256, nb::arg("n_iter") = 20, nb::arg("sample_size") = 0, nb::arg("threads") = 0,
+            "optimize", &SearcherPy::optimize, nb::arg("n_clusters") = 128, nb::arg("n_iter") = 3, nb::arg("sample_size") = 0, nb::arg("threads") = 0,
             nb::arg("use_routing") = true,
             "Select entry vertices via k-means medoids and tune prefetch parameters.\n\nArgs:\n    n_clusters: number of entry vertices to select (maximum "
             "512).\n    n_iter: number of "

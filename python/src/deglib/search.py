@@ -441,8 +441,8 @@ class Searcher:
 
     def optimize(
         self,
-        n_clusters: int = 256,
-        n_iter: int = 20,
+        n_clusters: int = 128,
+        n_iter: int = 3,
         sample_size: int = 0,
         threads: int = 0,
         use_routing: bool = True,

@@ -495,7 +495,7 @@ TEST(SearcherTest, DynamicExplorationGraphWithTransformationMakeSearcher) {
     EXPECT_GT(res2.graph_hop_count, 0u);
 }
 
-TEST(SearcherTest, KMeansEntrySelectorFitMapsIdsAndTunesPrefetch) {
+TEST(SearcherTest, EntrySelectorFitMapsIdsAndTunesPrefetch) {
     const uint32_t dim = 4;
     const uint32_t count = 20;
 
@@ -505,11 +505,11 @@ TEST(SearcherTest, KMeansEntrySelectorFitMapsIdsAndTunesPrefetch) {
     }
 
     auto graph = deglib::builder::build_from_data(std::span<const float>(data), dim, {}, 8, deglib::distances::Metric::FP32_L2);
-    deglib::search::KMeansEntrySelector selector(graph.internal());
+    deglib::search::EntrySelector selector(graph.internal());
 
     const std::vector<const float*> one_row{data.data()};
     const std::vector<uint32_t> one_id{0};
-    EXPECT_THROW(selector.fit(one_row, one_id, dim, true, deglib::search::KMeansEntrySelector::kMaxMedoids + 1, 1), std::invalid_argument);
+    EXPECT_THROW(selector.fit(one_row, one_id, dim, true, deglib::search::EntrySelector::kMaxMedoids + 1, 1), std::invalid_argument);
 
     const std::vector<const float*> rows{data.data(), data.data() + dim, data.data() + 2 * dim};
     const std::vector<uint32_t> ids{10, 11, 12};

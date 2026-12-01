@@ -5,7 +5,7 @@
 #include "deglib/distances.h"
 #include "deglib/filter.h"
 #include "deglib/graph/internal_graph.h"
-#include "deglib/search/kmeans.h"
+#include "deglib/search/entry_selector.h"
 #include "deglib/search/pareto_line.h"
 #include "deglib/search/recall_table.h"
 #include "deglib/search/reranker.h"
@@ -40,7 +40,7 @@ namespace deglib::search {
  *
  * Coordinates:
  * 1. Query preparation (FP32/FP16 conversion, on-the-fly quantization via attached FeatureTransformations).
- * 2. Dynamic entry point routing (via KMeansEntrySelector).
+ * 2. Dynamic entry point routing (via EntrySelector).
  * 3. Graph traversal (relative epsilon or fixed-pool ef exploration).
  * 4. Post-graph candidate reranking (via Reranker against full-precision base vectors).
  * 5. Full-stack hardware cache and routing auto-tuning (optimize).
@@ -63,7 +63,7 @@ class Searcher {
     const deglib::graph::InternalGraph* graph_ = nullptr;
     std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>> shared_prefix_transformations_;
     std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>> transformations_;
-    KMeansEntrySelector entry_selector_;
+    EntrySelector entry_selector_;
     std::shared_ptr<Reranker> reranker_;
     size_t reranker_transform_offset_ = 0;
     bool normalize_query_ = false;
@@ -657,12 +657,12 @@ class Searcher {
      * 3. Auto-tunes graph traversal prefetch (`po`, `pl`, `nl`).
      *
      * @param n_clusters  Number of entry medoids to select (maximum 512).
-     * @param n_iter      Number of K-Means refinement iterations.
-     * @param sample_size Number of rows sampled for K-Means (`0` selects 3% of graph size, min 1000).
+     * @param n_iter      Number of e-means epochs.
+     * @param sample_size Number of rows sampled for clustering (`0` selects 3% of graph size, min 1000).
      * @param threads     Worker thread count (`0` selects `hardware_concurrency()`).
-     * @param use_routing If true, builds the K-Means entry routing graph; otherwise keeps static entry points.
+     * @param use_routing If true, builds the e-means entry routing table; otherwise keeps static entry points.
      */
-    void optimize(uint32_t n_clusters = 128, uint32_t n_iter = 15, size_t sample_size = 0, size_t threads = 0, bool use_routing = true) {
+    void optimize(uint32_t n_clusters = 128, uint32_t n_iter = 3, size_t sample_size = 0, size_t threads = 0, bool use_routing = true) {
         if (!graph_ || graph_->size() == 0) return;
         constexpr uint32_t seed = 42;  // fixed sampling seed (K-Means candidate shuffle + init): not caller-facing.
         const size_t n = graph_->size();
