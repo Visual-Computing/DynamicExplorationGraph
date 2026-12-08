@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from dataset import ensure_large_dataset, ensure_small_dataset, load_hdf5_dataset
 from deglib.distances import Metric
+from deglib.optimization import prune_worst_edges
 from deglib.search import Reranker
 
 DEFAULT_K_TOP = 15
@@ -29,7 +30,7 @@ DEFAULT_THREADS = 8
 CONFIG_SMALL = {
     "k_graph": 16,
     "k_ext": 32,
-    "max_dist": 400,
+    "max_dist": 300,
     "evp_k": 50,
     "prune_worst": 6,
 }
@@ -51,6 +52,7 @@ def construct_knng(
     k_ext: int | None = None,
     max_dist: int | None = None,
     evp_k: int | None = None,
+    prune_worst: int | None = None,
     threads: int = DEFAULT_THREADS,
 ) -> dict[str, float]:
     """
@@ -64,9 +66,10 @@ def construct_knng(
     k_ext = k_ext if k_ext is not None else default_cfg["k_ext"]
     max_dist = max_dist if max_dist is not None else default_cfg["max_dist"]
     evp_k = evp_k if evp_k is not None else default_cfg["evp_k"]
+    prune_worst = prune_worst if prune_worst is not None else default_cfg["prune_worst"]
     print(f"Dataset shape: {n_vecs} vectors, {dims} dimensions (dtype: {train_vectors.dtype})")
     print(
-        f"k-NNG Construction Config: k_top={k_top}, k_graph={k_graph}, max_dist={max_dist}, evp_k={evp_k}, threads={threads}"
+        f"k-NNG Construction Config: k_top={k_top}, k_graph={k_graph}, max_dist={max_dist}, evp_k={evp_k}, prune_worst={prune_worst}, threads={threads}"
     )
 
     # 1. Quantization & Graph Construction Phase (EVP_InnerProduct metric)
@@ -80,12 +83,21 @@ def construct_knng(
         metric=Metric.EVP_InnerProduct,
         extend_k=k_ext,
         extend_eps=0.001,
+        presort=False,
         optimize=False,
         threads=threads,
     )
     t_build = time.perf_counter() - t0
     print(f"Graph Construction: {graph.get_metric().name} ({graph.get_instruction().name})")
     print(f"Quantization + Graph construction completed in {t_build:.3f}s")
+
+    # 3. Graph Pruning Phase
+    t_prune = 0.0
+    if prune_worst > 0:
+        t0 = time.perf_counter()
+        prune_worst_edges(graph, prune_worst, threads=threads)
+        t_prune = time.perf_counter() - t0
+        print(f"Graph pruning (prune_worst={prune_worst}) completed in {t_prune:.3f}s")
 
     t_opt0 = time.perf_counter()
     graph.optimize()
@@ -132,7 +144,7 @@ def construct_knng(
     t_rerank = time.perf_counter() - t0
     print(f"FP16 Reranking completed in {t_rerank:.3f}s")
 
-    t_total = t_quant + t_build + t_explore + t_rerank
+    t_total = t_quant + t_build + t_prune + t_explore + t_rerank
 
     # 5. Fast Vectorized Recall@15 Evaluation against Ground Truth
     recall = 0.0
@@ -158,6 +170,7 @@ def construct_knng(
     print("\n--- Timing Summary ---")
     print(f"Quantization Time: {t_quant:.3f}s")
     print(f"Graph Build Time:  {t_build:.3f}s")
+    print(f"Graph Prune Time:  {t_prune:.3f}s")
     print(f"Search Time:       {t_explore:.3f}s")
     print(f"Rerank Time:       {t_rerank:.3f}s")
     print(f"Total Time:        {t_total:.3f}s")
@@ -165,6 +178,7 @@ def construct_knng(
     return {
         "quant_time": t_quant,
         "build_time": t_build,
+        "prune_time": t_prune,
         "explore_time": t_explore,
         "rerank_time": t_rerank,
         "total_time": t_total,
@@ -186,6 +200,9 @@ def main():
     )
     parser.add_argument(
         "--evpK", type=int, default=None, help="Candidate list size before FP16 reranking (default: 50)"
+    )
+    parser.add_argument(
+        "--prune-worst", type=int, default=None, help="Worst outgoing edges per vertex to prune (default: 6 small, 9 large)"
     )
     parser.add_argument("--threads", type=int, default=DEFAULT_THREADS, help="Number of parallel threads")
     parser.add_argument("--output-plot", type=str, default=None, help="Path to save timing chart PNG")
@@ -211,15 +228,22 @@ def main():
         k_ext=args.k_ext,
         max_dist=args.max_dist,
         evp_k=args.evpK,
+        prune_worst=args.prune_worst,
         threads=args.threads,
     )
 
     if args.output_plot or not args.no_show:
-        stages = ["Quantization", "Graph Build", "Exploration", "Rerank"]
-        times = [stats["quant_time"], stats["build_time"], stats["explore_time"], stats["rerank_time"]]
+        stages = ["Quantization", "Graph Build", "Pruning", "Exploration", "Rerank"]
+        times = [
+            stats["quant_time"],
+            stats["build_time"],
+            stats["prune_time"],
+            stats["explore_time"],
+            stats["rerank_time"],
+        ]
 
         fig, ax = plt.subplots(figsize=(9, 5))
-        bars = ax.bar(stages, times, color=["#4C72B0", "#55A868", "#C44E52", "#8172B1"])
+        bars = ax.bar(stages, times, color=["#4C72B0", "#55A868", "#DD8452", "#C44E52", "#8172B1"])
         ax.set_ylabel("Time (seconds)")
         ax.set_title("k-NNG Construction Execution Time Breakdown (SISAP Task 1 Mode 4)")
 
