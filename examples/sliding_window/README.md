@@ -48,7 +48,7 @@ Each round prints the core evaluation metrics:
 * **`Recall@10`**: Exact top-10 accuracy over the active 500k sliding window.
 * **`QPS`**: Single-threaded search throughput (queries / second).
 * **`Search/ms`**: Search operations per millisecond ($\text{QPS} / 1000$).
-* **`Update/ms`**: Update throughput in vector replacements per millisecond ($\text{batch\_size} / \text{update\_time\_ms}$).
+* **`Update/ms`**: Update throughput in vector replacements per millisecond (`batch_size / update_time_ms`).
 
 ---
 
