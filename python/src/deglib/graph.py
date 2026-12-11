@@ -966,6 +966,36 @@ class DynamicExplorationGraph:
             self.dynamic_exploration_graph_cpp.with_features(target_space, aligned, xfrms, int(threads))
         )
 
+    def reorder(self, order: Sequence[int] | np.ndarray) -> "DynamicExplorationGraph":
+        """
+        Return a copy of this graph with vertices reordered according to ``order``.
+
+        Preserves backend (``ReadOnlyGraph``, ``SizeBoundedGraph``, or ``DynamicGraph``),
+        topology, stored features, query transformations, prefetch settings, and remaps
+        ``entry_vertex_indices`` to the new internal positions of the same vertices.
+
+        Parameters
+        ----------
+        order : Sequence[int] or np.ndarray
+            1D permutation of all external vertex labels in the graph, where
+            ``order[new_internal_index]`` is the external label placed at
+            ``new_internal_index`` (e.g. the output of :func:`deglib.presort`).
+
+        Returns
+        -------
+        DynamicExplorationGraph
+            New graph using the same backend with reordered internal vertex storage.
+        """
+        raw = np.asarray(order)
+        if raw.ndim != 1:
+            raise ValueError(f"order must be a 1D array, got shape {raw.shape}.")
+        if raw.size > 0 and not np.issubdtype(raw.dtype, np.integer):
+            raise ValueError(f"order must have an integer dtype, got {raw.dtype}.")
+        if raw.size > 0 and np.issubdtype(raw.dtype, np.signedinteger) and int(raw.min()) < 0:
+            raise ValueError("order must not contain negative labels.")
+        order_arr = np.ascontiguousarray(raw, dtype=np.uint32)
+        return DynamicExplorationGraph(self.dynamic_exploration_graph_cpp.reorder(order_arr))
+
     def __repr__(self) -> str:
         backend = "MutableGraph" if self.is_mutable() else "ReadOnlyGraph"
         return (

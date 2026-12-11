@@ -312,6 +312,43 @@ class InternalGraph {
         if (pl >= 0) pl_ = pl;
         if (nl >= 0) nl_ = nl;
     }
+
+    static std::vector<uint32_t> invert_permutation(std::span<const uint32_t> internal_order, const uint32_t n) {
+        if (internal_order.size() != n) {
+            throw std::invalid_argument(
+                "reorder: order size (" + std::to_string(internal_order.size()) +
+                ") does not match graph size (" + std::to_string(n) + ")"
+            );
+        }
+        constexpr uint32_t kInvalid = (std::numeric_limits<uint32_t>::max)();
+        std::vector<uint32_t> inv_order(n, kInvalid);
+        for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+            const uint32_t old_idx = internal_order[new_idx];
+            if (old_idx >= n || inv_order[old_idx] != kInvalid) {
+                throw std::invalid_argument("reorder: order must be a valid permutation of [0, size())");
+            }
+            inv_order[old_idx] = new_idx;
+        }
+        return inv_order;
+    }
+
+    static std::vector<uint32_t> remap_entry_indices(
+        const std::vector<uint32_t>& old_entries,
+        std::span<const uint32_t> inv_order
+    ) {
+        const uint32_t n = static_cast<uint32_t>(inv_order.size());
+        std::vector<uint32_t> remapped;
+        remapped.reserve(old_entries.size());
+        for (const uint32_t old_idx : old_entries) {
+            if (old_idx < n) {
+                remapped.push_back(inv_order[old_idx]);
+            }
+        }
+        if (remapped.empty() && n > 0) {
+            remapped.push_back(inv_order[0]);
+        }
+        return remapped;
+    }
     void initAoSPrefetch(const deglib::distances::FloatSpace& feature_space) const noexcept {
         const int32_t pl = std::clamp<int32_t>(
             static_cast<int32_t>((feature_space.get_data_size() + deglib::memory::L1_CACHE_LINE_SIZE - 1) / deglib::memory::L1_CACHE_LINE_SIZE),

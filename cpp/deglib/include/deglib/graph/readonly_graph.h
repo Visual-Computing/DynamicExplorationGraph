@@ -126,6 +126,50 @@ class ReadOnlyGraph : public InternalGraph {
     }
 
     /**
+     * @brief Reorder vertices according to `internal_order` (`internal_order[new_idx] = old_internal_idx`),
+     *        remapping and ascending-sorting neighbor lists, preserving prefetch settings, and remapping entry vertices.
+     */
+    [[nodiscard]] static ReadOnlyGraph reordered(
+        const InternalGraph& input_graph,
+        std::span<const uint32_t> internal_order
+    ) {
+        const uint32_t n = input_graph.size();
+        const auto inv_order = invert_permutation(internal_order, n);
+        if (n == 0) {
+            return ReadOnlyGraph();
+        }
+
+        const uint8_t k = input_graph.getEdgesPerVertex();
+        ReadOnlyGraph graph(n, k, input_graph.getFeatureSpace());
+        graph.label_to_index_.clear();
+        graph.label_to_index_.reserve(n);
+
+        const size_t feature_bytes = graph.feature_space_.get_data_size();
+        for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+            const uint32_t old_idx = internal_order[new_idx];
+            const uint32_t label = input_graph.getExternalLabel(old_idx);
+            graph.labels_[new_idx] = label;
+            graph.label_to_index_.emplace(label, new_idx);
+
+            if (const std::byte* src = input_graph.getFeatureVector(old_idx); src != nullptr) {
+                std::memcpy(graph.features_ + size_t(new_idx) * graph.feature_stride_, src, feature_bytes);
+            }
+
+            const uint32_t* old_neighbors = input_graph.getNeighborIndices(old_idx);
+            int32_t* edge_row = graph.edges_ + size_t(new_idx) * k;
+            for (uint8_t j = 0; j < k; ++j) {
+                const uint32_t old_nbr = old_neighbors[j];
+                edge_row[j] = static_cast<int32_t>(old_nbr < n ? inv_order[old_nbr] : new_idx);
+            }
+            std::sort(edge_row, edge_row + k);
+        }
+
+        graph.setPrefetch(input_graph.getPo(), input_graph.getPl(), input_graph.getNl());
+        graph.setEntryVertexIndices(remap_entry_indices(input_graph.getEntryVertexIndices(), inv_order));
+        return graph;
+    }
+
+    /**
      * @brief Feature-swap: copy topology and labels while replacing features with external `custom_features` in `target_space`.
      *
      * @param input_graph Source graph whose topology and external labels are preserved.
