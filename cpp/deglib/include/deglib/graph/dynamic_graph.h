@@ -223,6 +223,74 @@ class DynamicGraph : public deglib::graph::MutableGraph {
     }
 
     /**
+     * @brief Reorder vertices according to `internal_order` (`internal_order[new_idx] = old_internal_idx`),
+     *        remapping and ascending-sorting neighbor lists (paired with weights), preserving prefetch settings,
+     *        and remapping entry vertices.
+     */
+    static DynamicGraph reordered(
+        const deglib::graph::InternalGraph& input_graph,
+        std::span<const uint32_t> internal_order,
+        const uint32_t chunk_size = 1024,
+        const size_t num_threads = 0
+    ) {
+        const uint32_t n = input_graph.size();
+        const auto inv_order = invert_permutation(internal_order, n);
+        const uint8_t k = input_graph.getEdgesPerVertex();
+        DynamicGraph target(k, input_graph.getFeatureSpace(), chunk_size);
+        target.setPrefetch(input_graph.getPo(), input_graph.getPl(), input_graph.getNl());
+        if (n == 0) {
+            return target;
+        }
+
+        target.label_to_index_.reserve(n);
+        while (target.capacity() < n) {
+            target.allocate_chunk();
+        }
+
+        const size_t feat_bytes = target.feature_space_.get_data_size();
+        const auto* src_mutable = dynamic_cast<const deglib::graph::MutableGraph*>(&input_graph);
+        std::vector<std::pair<uint32_t, float>> edge_pairs(k);
+
+        for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+            const uint32_t old_idx = internal_order[new_idx];
+            auto* v = target.vertex_by_index(new_idx);
+            std::memcpy(v, input_graph.getFeatureVector(old_idx), feat_bytes);
+
+            const uint32_t label = input_graph.getExternalLabel(old_idx);
+            std::memcpy(v + target.external_label_offset_, &label, sizeof(uint32_t));
+            target.label_to_index_.emplace(label, new_idx);
+
+            const uint32_t* old_neighbors = input_graph.getNeighborIndices(old_idx);
+            auto* dst_neighbors = reinterpret_cast<uint32_t*>(v + target.neighbor_indices_offset_);
+            if (src_mutable != nullptr) {
+                const float* old_weights = src_mutable->getNeighborWeights(old_idx);
+                auto* dst_weights = reinterpret_cast<float*>(v + target.neighbor_weights_offset_);
+                for (uint8_t j = 0; j < k; ++j) {
+                    const uint32_t old_nbr = old_neighbors[j];
+                    edge_pairs[j] = {old_nbr < n ? inv_order[old_nbr] : new_idx, old_weights[j]};
+                }
+                std::sort(edge_pairs.begin(), edge_pairs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+                for (uint8_t j = 0; j < k; ++j) {
+                    dst_neighbors[j] = edge_pairs[j].first;
+                    dst_weights[j] = edge_pairs[j].second;
+                }
+            } else {
+                for (uint8_t j = 0; j < k; ++j) {
+                    const uint32_t old_nbr = old_neighbors[j];
+                    dst_neighbors[j] = old_nbr < n ? inv_order[old_nbr] : new_idx;
+                }
+                std::sort(dst_neighbors, dst_neighbors + k);
+            }
+        }
+
+        if (src_mutable == nullptr) {
+            target.recompute_edge_weights(num_threads);
+        }
+        target.setEntryVertexIndices(remap_entry_indices(input_graph.getEntryVertexIndices(), inv_order));
+        return target;
+    }
+
+    /**
      * @brief Feature-swap: copy topology and labels while replacing features with external `custom_features` and recomputing edge weights.
      *
      * @param input_graph Source graph whose topology and external labels are preserved.

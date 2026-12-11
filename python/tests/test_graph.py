@@ -1235,3 +1235,62 @@ def test_graph_search_results_zero_copy_lifetime_and_bounds():
     del exp_res
     gc.collect()
     np.testing.assert_array_equal(exp_idx, exp_copy)
+
+
+def test_graph_reorder_preserves_backends_entry_vertices_and_search():
+    """graph.reorder(order) works on ReadOnly, SizeBounded, and Dynamic backends and remaps entry vertices."""
+    rng = np.random.default_rng(77)
+    n, d = 64, 16
+    data = rng.standard_normal((n, d)).astype(np.float32)
+
+    g_mut = _build_mutable(data, edges_per_vertex=8, metric=Metric.FP32_L2, seed=7)
+    g_mut.set_entry_vertex_indices([0, 13])
+
+    order = deglib.presort(data, metric=Metric.FP32_L2, threads=1, seed=42)
+    inv_order = np.empty(n, dtype=np.uint32)
+    inv_order[order] = np.arange(n, dtype=np.uint32)
+    expected_entries = [int(inv_order[0]), int(inv_order[13])]
+
+    queries = data[:8]
+    for src, expect_mutable in [
+        (g_mut, True),
+        (g_mut.to_readonly(), False),
+        (g_mut.to_dynamic(chunk_size=32), True),
+    ]:
+        reordered = src.reorder(order)
+        assert reordered.is_mutable() == expect_mutable
+        assert reordered.size() == n
+        np.testing.assert_array_equal(reordered.get_labels(), order)
+        assert reordered.get_entry_vertex_indices() == expected_entries
+        assert reordered.get_po() == src.get_po()
+        assert reordered.get_pl() == src.get_pl()
+        assert reordered.get_nl() == src.get_nl()
+
+        for lbl in [0, 13, 31, 63]:
+            assert sorted(reordered.get_neighbors(lbl)) == sorted(src.get_neighbors(lbl))
+
+        res_orig = src.search(queries, eps_or_ef=0.1, k=5, threads=1)
+        res_reord = reordered.search(queries, eps_or_ef=0.1, k=5, threads=1)
+        np.testing.assert_array_equal(res_reord.indices, res_orig.indices)
+        np.testing.assert_allclose(res_reord.distances, res_orig.distances, atol=1e-5)
+        assert res_reord.graph_distance_count == res_orig.graph_distance_count
+        assert res_reord.graph_hop_count == res_orig.graph_hop_count
+
+        # Idempotent re-reorder back to natural order
+        restored = reordered.reorder(np.arange(n, dtype=np.uint32))
+        np.testing.assert_array_equal(restored.get_labels(), np.arange(n, dtype=np.uint32))
+        assert restored.get_entry_vertex_indices() == [0, 13]
+
+    # Validation errors
+    with pytest.raises(ValueError, match="1D"):
+        g_mut.reorder(order.reshape(2, -1))
+    with pytest.raises(ValueError, match="integer"):
+        g_mut.reorder(np.arange(n, dtype=np.float32))
+    with pytest.raises(ValueError, match="negative"):
+        g_mut.reorder(np.array([-1] + list(range(1, n)), dtype=np.int32))
+    with pytest.raises(ValueError):
+        g_mut.reorder(order[:-1])
+    bad_dup = order.copy()
+    bad_dup[-1] = bad_dup[0]
+    with pytest.raises(ValueError):
+        g_mut.reorder(bad_dup)

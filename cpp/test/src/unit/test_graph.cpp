@@ -1111,3 +1111,116 @@ TEST(DynamicExplorationGraphTransformTest, SameDataTypeMetricRetagPreservesFeatu
     EXPECT_EQ(mut_ip.getFeatureSpace().metric(), deglib::distances::Metric::FP32_InnerProduct);
     EXPECT_EQ(std::memcmp(mut_ip.internal().getFeatureVector(1), v1, sizeof(v1)), 0);
 }
+
+TEST(DynamicExplorationGraphReorderTest, PreservesBackendTopologyWeightsEntryVerticesAndSearch) {
+    const uint32_t n = 40;
+    const uint32_t dim = 8;
+    const uint8_t k = 6;
+    deglib::distances::FloatSpace space(dim, deglib::distances::Metric::FP32_L2);
+
+    std::vector<float> feats(size_t(n) * dim);
+    for (uint32_t i = 0; i < n; ++i) {
+        for (uint32_t d = 0; d < dim; ++d) {
+            feats[i * dim + d] = static_cast<float>((i * 7 + d * 3) % 29) * 0.25f;
+        }
+    }
+
+    auto base_sbg = deglib::create_random_graph(std::as_bytes(std::span(feats)).data(), n, k, space, 17);
+    base_sbg.setEntryVertexIndices({0u, 5u, 19u});
+
+    // Reverse + rotate permutation of external labels 0..n-1
+    std::vector<uint32_t> order(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        order[i] = (n - 1 - i + 7) % n;
+    }
+    std::vector<uint32_t> inv_order(n);
+    for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+        inv_order[order[new_idx]] = new_idx;
+    }
+
+    auto check_reordered = [&](const deglib::DynamicExplorationGraph& src, bool expect_mutable) {
+        auto reordered = src.reorder(order);
+        EXPECT_EQ(reordered.isMutable(), expect_mutable);
+        EXPECT_EQ(reordered.size(), n);
+        EXPECT_EQ(reordered.getExternalLabels(), order);
+        EXPECT_EQ(reordered.getPo(), src.getPo());
+        EXPECT_EQ(reordered.getPl(), src.getPl());
+        EXPECT_EQ(reordered.getNl(), src.getNl());
+
+        // Entry vertices remapped from {0, 5, 19} -> {inv_order[0], inv_order[5], inv_order[19]}
+        const std::vector<uint32_t> expected_entries = {inv_order[0], inv_order[5], inv_order[19]};
+        EXPECT_EQ(reordered.getEntryVertexIndices(), expected_entries);
+
+        // Internal neighbor lists sorted ascending and topology + weights preserved
+        for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+            const uint32_t label = order[new_idx];
+            const uint32_t* nbrs = reordered.internal().getNeighborIndices(new_idx);
+            EXPECT_TRUE(std::is_sorted(nbrs, nbrs + k));
+
+            auto src_ext = src.getNeighbors(label);
+            auto new_ext = reordered.getNeighbors(label);
+            std::sort(src_ext.begin(), src_ext.end());
+            std::sort(new_ext.begin(), new_ext.end());
+            EXPECT_EQ(new_ext, src_ext);
+
+            if (expect_mutable) {
+                const auto& mut_src = static_cast<const deglib::graph::MutableGraph&>(src.internal());
+                const auto& mut_new = static_cast<const deglib::graph::MutableGraph&>(reordered.internal());
+                const uint32_t old_idx = src.internal().getInternalIndex(label);
+                const uint32_t* old_nbrs = mut_src.getNeighborIndices(old_idx);
+                const float* old_weights = mut_src.getNeighborWeights(old_idx);
+                const float* new_weights = mut_new.getNeighborWeights(new_idx);
+                std::unordered_map<uint32_t, float> expected_w;
+                for (uint8_t j = 0; j < k; ++j) {
+                    expected_w[inv_order[old_nbrs[j]]] = old_weights[j];
+                }
+                for (uint8_t j = 0; j < k; ++j) {
+                    EXPECT_FLOAT_EQ(new_weights[j], expected_w.at(nbrs[j]));
+                }
+            }
+        }
+
+        // Search results match original graph (exact distances, hops, and returned label set)
+        std::span<const float> query(feats.data() + size_t(11) * dim, dim);
+        auto res_orig = src.search(query, /*k=*/5, /*eps=*/0.1f);
+        auto res_reord = reordered.search(query, /*k=*/5, /*eps=*/0.1f);
+        EXPECT_EQ(res_reord.distances, res_orig.distances);
+        std::vector<uint32_t> orig_sorted = res_orig.indices;
+        std::vector<uint32_t> reord_sorted = res_reord.indices;
+        std::sort(orig_sorted.begin(), orig_sorted.end());
+        std::sort(reord_sorted.begin(), reord_sorted.end());
+        EXPECT_EQ(reord_sorted, orig_sorted);
+        EXPECT_EQ(res_reord.graph_distance_count, res_orig.graph_distance_count);
+        EXPECT_EQ(res_reord.graph_hop_count, res_orig.graph_hop_count);
+    };
+
+    check_reordered(base_sbg, /*expect_mutable=*/true);
+    check_reordered(base_sbg.to_readonly(), /*expect_mutable=*/false);
+    check_reordered(base_sbg.to_dynamic(16), /*expect_mutable=*/true);
+}
+
+TEST(DynamicExplorationGraphReorderTest, NonContiguousLabelsAndValidationErrors) {
+    auto graph = build_test_graph();
+    deglib::DynamicExplorationGraph deg(graph);
+
+    auto orig_labels = deg.getExternalLabels();
+    ASSERT_GE(orig_labels.size(), 4u);
+    std::vector<uint32_t> order(orig_labels.rbegin(), orig_labels.rend());
+
+    auto reordered = deg.reorder(order);
+    EXPECT_EQ(reordered.getExternalLabels(), order);
+    // Default entry vertex was internal index 0, which is now at the last internal index
+    EXPECT_EQ(reordered.getEntryVertexIndices(), (std::vector<uint32_t>{static_cast<uint32_t>(order.size() - 1)}));
+
+    // Wrong length
+    std::vector<uint32_t> too_short(order.begin(), order.begin() + 2);
+    EXPECT_THROW(deg.reorder(too_short), std::invalid_argument);
+    // Unknown label
+    std::vector<uint32_t> bad_label = order;
+    bad_label.back() = 123456u;
+    EXPECT_THROW(deg.reorder(bad_label), std::invalid_argument);
+    // Duplicate label
+    std::vector<uint32_t> dup_label = order;
+    dup_label.back() = dup_label.front();
+    EXPECT_THROW(deg.reorder(dup_label), std::invalid_argument);
+}

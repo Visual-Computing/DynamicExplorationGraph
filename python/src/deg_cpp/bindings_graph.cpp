@@ -660,6 +660,16 @@ void bind_graph_and_builder(nb::module_& m) {
             nb::arg("threads") = 0
         )
         .def(
+            "reorder",
+            [](const deglib::DynamicExplorationGraph& g, nb::ndarray<const uint32_t, nb::ndim<1>, nb::c_contig> order) {
+                const uint32_t* data = order.data();
+                const size_t len = order.shape(0);
+                nb::gil_scoped_release release;
+                return g.reorder(std::span<const uint32_t>(data, len));
+            },
+            nb::arg("order")
+        )
+        .def(
             "_transform_readonly",
             [](const deglib::DynamicExplorationGraph& g, std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>> transformations,
                std::optional<deglib::distances::FloatSpace> target_space, size_t num_threads) {

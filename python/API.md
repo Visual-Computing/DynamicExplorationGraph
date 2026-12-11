@@ -534,6 +534,8 @@ graph.to_searcher(
     optimize: bool = True,
     threads: int = 0,
 ) -> Searcher
+
+graph.reorder(order: Sequence[int] | np.ndarray) -> DynamicExplorationGraph
 ```
 
 - **`to_readonly` / `to_mutable` / `to_dynamic`**: Pure backend copies preserving features, metric, and attached transformations (`threads` is used for parallel edge-weight recomputation when converting from `ReadOnlyGraph`).
@@ -542,6 +544,7 @@ graph.to_searcher(
 - **`with_features`**: Replaces graph features with an external array (auto-calibrating/quantizing `FP32`/`FP16` arrays when `transformations=None`) and resets the query pipeline. `order="label"` indexes rows by external labels; `order="internal"` expects rows aligned with `graph.get_labels()`.
 - **`to_reranker`**: Extracts and quantizes base vectors directly from an `FP32`/`FP16` graph, chaining the graph's prefix transformations with `transformations`.
 - **`to_searcher`**: Converts the graph to a `ReadOnlyGraph` in a single pass (applying/quantizing `metric` directly when `metric` differs) and wraps it in a `Searcher`.
+- **`reorder`**: Returns a backend-preserving copy (`ReadOnlyGraph`, `SizeBoundedGraph`, or `DynamicGraph`) with internal vertices reordered according to the external-label permutation `order` (`order[new_internal_index] = external_label`, e.g., from `deglib.presort`), remapping neighbor lists and `entry_vertex_indices` while preserving features, transformations, and prefetch parameters.
 
 ---
 

@@ -434,6 +434,10 @@ public:
         size_t num_threads = 0
     ) const;
 
+    /// Return a backend-preserving copy with internal vertices reordered according to external_label_order
+    /// (`external_label_order[new_idx] = external_label`), remapping neighbor lists and entry vertices
+    DynamicExplorationGraph reorder(std::span<const uint32_t> external_label_order) const;
+
     /// Extract stored float features directly into an owning Reranker, prepending any attached graph transformations
     deglib::search::Reranker to_reranker(
         deglib::distances::FloatSpace target_space,
@@ -1213,6 +1217,12 @@ public:
         uint32_t new_max_size = 0,
         size_t num_threads = 0
     );
+    static SizeBoundedGraph reordered(
+        const InternalGraph& input_graph,
+        std::span<const uint32_t> internal_order,
+        uint32_t new_max_size = 0,
+        size_t num_threads = 0
+    );
     // Loading is done via the free function deglib::graph::load_sizebounded_graph(const char* file_path, uint32_t new_max_size = 0)
 };
 
@@ -1227,6 +1237,12 @@ public:
         const InternalGraph& graph,
         std::optional<FloatSpace> target_feature_space,
         std::span<const std::shared_ptr<deglib::transformation::FeatureTransformation>> transformations,
+        uint32_t chunk_size = 1024,
+        size_t num_threads = 0
+    );
+    static DynamicGraph reordered(
+        const InternalGraph& input_graph,
+        std::span<const uint32_t> internal_order,
         uint32_t chunk_size = 1024,
         size_t num_threads = 0
     );
@@ -1245,6 +1261,10 @@ public:
         std::optional<FloatSpace> target_feature_space,
         std::span<const std::shared_ptr<deglib::transformation::FeatureTransformation>> transformations,
         size_t num_threads = 0
+    );
+    static ReadOnlyGraph reordered(
+        const InternalGraph& input_graph,
+        std::span<const uint32_t> internal_order
     );
     static ReadOnlyGraph loadGraph(const char* path_graph);
 };

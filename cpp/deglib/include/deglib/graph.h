@@ -1094,6 +1094,46 @@ class DynamicExplorationGraph {
     }
 
     /**
+     * @brief Reorders internal vertex storage according to `external_label_order`, preserving backend,
+     *        topology, stored features, query transformations, prefetch settings, and remapped entry vertices.
+     *
+     * Neighbor lists are remapped to the new internal indices and sorted ascending (preserving edge
+     * weights on mutable graphs). Existing `entry_vertex_indices` are automatically remapped to the
+     * new internal positions of the same vertices.
+     *
+     * @param external_label_order Permutation of all existing external vertex labels (`external_label_order[new_idx] = external_label`).
+     * @return A new DynamicExplorationGraph using the same backend with reordered internal vertex storage.
+     */
+    DynamicExplorationGraph reorder(std::span<const uint32_t> external_label_order) const {
+        const uint32_t n = size();
+        if (external_label_order.size() != n) {
+            throw std::invalid_argument(
+                std::format("reorder: order size ({}) does not match graph size ({})", external_label_order.size(), n)
+            );
+        }
+        std::vector<uint32_t> internal_order(n);
+        for (uint32_t new_idx = 0; new_idx < n; ++new_idx) {
+            const uint32_t label = external_label_order[new_idx];
+            if (!internal_graph_->hasVertex(label)) {
+                throw std::invalid_argument(
+                    std::format("reorder: external label {} does not exist in graph", label)
+                );
+            }
+            internal_order[new_idx] = internal_graph_->getInternalIndex(label);
+        }
+        return build_preserving_backend(transformations_, [&](auto* tag) {
+            using BackendT = std::decay_t<decltype(*tag)>;
+            if constexpr (std::is_same_v<BackendT, deglib::graph::SizeBoundedGraph>) {
+                return deglib::graph::SizeBoundedGraph::reordered(*internal_graph_, internal_order, tag->capacity());
+            } else if constexpr (std::is_same_v<BackendT, deglib::graph::DynamicGraph>) {
+                return deglib::graph::DynamicGraph::reordered(*internal_graph_, internal_order, tag->chunk_capacity());
+            } else {
+                return deglib::graph::ReadOnlyGraph::reordered(*internal_graph_, internal_order);
+            }
+        });
+    }
+
+    /**
      * @brief Builds an owning `Reranker` directly from this graph's stored features.
      *
      * Quantizes/copies stored FP32/FP16 features in internal vertex order via `Reranker::from_graph`
