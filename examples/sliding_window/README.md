@@ -1,78 +1,31 @@
-# DEG Sliding Window Benchmark (CleANN Paper Reproduction)
+# DEG Rolling Update / Sliding Window Benchmark
 
-This benchmark reproduces the **Sliding Window Batched Update** baseline experiment from the **CleANN** paper:
-> **"CleANN: Efficient Full Dynamism in Graph-based Approximate Nearest Neighbor Search"**  
-> *Ziyu Zhang, Yuanhao Wei, Joshua Engels, Julian Shun (MIT CSAIL)* — [arXiv:2507.19802v1](https://arxiv.org/abs/2507.19802v1)
+Reproduces the **CleANN** rolling-update benchmark ([arXiv:2507.19802v1](https://arxiv.org/abs/2507.19802v1)) with `deglib` and reuses cached datasets & ground-truth files from `DEG_DATA_PATH` (`D:\Data\DEG\`) or `~/.cache/deg_datasets`.
 
-The evaluation runs on **RedCaps-512** (512D OpenAI CLIP image-text embeddings). RedCaps is particularly challenging because it exhibits **real-world distribution drift** over time as vectors are streamed in chronological order, combined with **out-of-distribution (OOD) search queries**.
+## Run
 
----
+Default (`huffpost-256-angular`, 50k window, `cosine`, `k=50`, 100 batches of 500 inserts + 500 deletes, 16 threads, `--search-eps 0.03 0.05 0.08`):
 
-## Quick Start
-
-All benchmark parameters default to the exact CleANN paper setup (**RedCaps-512**, $N=500{,}000$, 100 rounds, 5,000 updates/round, $k=10$, $\varepsilon=0.03$, single-threaded):
-
-```bash
+```powershell
 cd examples/sliding_window
 uv sync
-uv run main.py
-```
-*(On the first run, `redcaps-512-angular.hdf5` is downloaded automatically from Zenodo).*
-
-### Fast Quick-Check (Small Window / 10 Rounds)
-
-```bash
-uv run main.py --window-size 50000 --batch-size 500 --rounds 10
+uv run main.py --dataset huffpost-256-angular --no-show
 ```
 
----
+RedCaps-500k (CleANN Paper Fig. 20 & 21):
 
-## Benchmark Setup & Paper Mapping
+```powershell
+uv run main.py --dataset redcaps-512-angular --window-size 500000 --search-k 10 --search-eps 0.03 --threads 1 --no-show
+```
 
-| Parameter / Aspect | CleANN Paper Value | Default in `main.py` | Description |
-|---|---|---|---|
-| **Dataset** | **RedCaps-512** (512D) | `redcaps` | Chronological CLIP embeddings with natural distribution drift |
-| **Window Size ($N$)** | $500{,}000$ vectors | `500000` | Active vectors maintained in the sliding window |
-| **Batch Size ($M$)** | $5{,}000$ (1% of window) | `5000` | Replaced per round (5k inserts + 5k deletes) |
-| **Rounds** | 100 rounds | `100` | Total sliding-window iterations (1M vectors streamed in total) |
-| **Search $k$ & $\varepsilon$** | $k=10$, $\varepsilon=0.03$ | `10`, `0.03` | Top-10 search exploration parameter |
-| **Query Set** | 800 test queries | `800` | OOD queries evaluated against exact brute-force Top-10 ground truth |
-| **Threads** | 1 thread (single-thread) | `1` | Single-threaded evaluation for direct baseline comparison |
-| **Reproduced Figures** | Fig. 20 (Recall 10@10), Fig. 21 (Throughput) | Saved to `sliding_window_benchmark.png` |
+Run `uv run main.py --help` for all CLI options. Results are written to `results/*.json` and `results/*.png`.
 
----
+## Example Results (HuffPost-256, 50k, Windows, 16 Threads)
 
-## Output Metrics
+| Setting | `eps` | Build | Total | Recall@50 (Start → Mid → End) | Mean R@50 | Search `txn/ms` (S / M / E) | Upd/ms |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **DEG-K32-e0.03** | 0.03 | 26.7 s | 105.1 s | `0.9232 → 0.9285 → 0.9387` | **0.9289** | `37.36 / 34.03 / 24.97` | 1.04 |
+| **DEG-K32-e0.05** | 0.05 | 26.7 s | 115.4 s | `0.9536 → 0.9563 → 0.9623` | **0.9566** | `29.18 / 25.23 / 19.96` | 1.04 |
+| **DEG-K32-e0.08** | 0.08 | 26.7 s | 138.5 s | `0.9816 → 0.9825 → 0.9842` | **0.9825** | `18.53 / 15.98 / 12.83` | 1.04 |
 
-Each round prints the core evaluation metrics:
-* **`Recall@10`**: Exact top-10 accuracy over the active 500k sliding window.
-* **`QPS`**: Single-threaded search throughput (queries / second).
-* **`Search/ms`**: Search operations per millisecond ($\text{QPS} / 1000$).
-* **`Update/ms`**: Update throughput in vector replacements per millisecond (`batch_size / update_time_ms`).
-
----
-
-## Optional CLI Overrides
-
-| Argument | Type | Default | Description |
-|---|---|---|---|
-| `--dataset` | `str` | `redcaps` | Benchmark dataset to download & use (use `custom` with `--base-file`). |
-| `--base-file` | `str` | `None` | Path to a custom `.fvecs` / `.fbin` / `.hdf5` base vector file. |
-| `--query-file` | `str` | `None` | Path to a custom `.fvecs` / `.fbin` / `.hdf5` query vector file. |
-| `--window-size` | `int` | `500000` | Size of sliding window ($N$). |
-| `--batch-size` | `int` | `5000` | Inserts and deletes per round ($M$). |
-| `--rounds` | `int` | `100` | Number of update rounds. |
-| `--search-eps` | `float` | `0.03` | Search exploration factor $\varepsilon$. |
-| `--search-k` | `int` | `10` | Top-$k$ nearest neighbors to query. |
-| `--num-queries` | `int` | `800` | Query count per round. |
-| `--edges-per-vertex` | `int` | `32` | DEG graph degree bound ($k$). |
-| `--no-show` | `flag` | `False` | Skip GUI plot display. |
-| `--save-plot` | `str` | `sliding_window_benchmark.png` | Path to save plot artifact. |
-
----
-
-## References
-
-* **CleANN Paper:** [arXiv:2507.19802v1](https://arxiv.org/abs/2507.19802v1)
-* **RedCaps Dataset:** [Zenodo Record 13137120](https://zenodo.org/records/13137120)
-* **CleANN Reference Implementation:** [github.com/SylviaZiyuZhang/CleANN](https://github.com/SylviaZiyuZhang/CleANN)
+CleANN reference presets on the same machine (16 threads): **D3** (`L=64`: Mean R@50 `0.9457`, `4.21 txn/ms`, `436 s`) and **B9/B10** (`L=75`: Mean R@50 `0.9557`, `3.68–3.76 txn/ms`, `469–476 s`).

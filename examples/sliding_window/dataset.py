@@ -1,6 +1,4 @@
 import os
-import tarfile
-import urllib.request
 from pathlib import Path
 from typing import Tuple, Dict, Any
 import numpy as np
@@ -12,7 +10,7 @@ from deglib.distances import Metric
 def ivecs_read(filename: str | Path) -> np.ndarray:
     """Read .ivecs vector file."""
     a = np.fromfile(filename, dtype=np.int32)
-    d = a[0]
+    d = int(a[0])
     return a.reshape(-1, d + 1)[:, 1:].copy()
 
 
@@ -24,34 +22,82 @@ def fvecs_read(filename: str | Path) -> np.ndarray:
 def fbin_read(filename: str | Path) -> np.ndarray:
     """Read .fbin binary file (count: uint32, dim: uint32, data: float32[count * dim])."""
     with open(filename, "rb") as f:
-        count = np.fromfile(f, dtype=np.uint32, count=1)[0]
-        dim = np.fromfile(f, dtype=np.uint32, count=1)[0]
-        data = np.fromfile(f, dtype=np.float32, count=int(count) * int(dim))
-        return data.reshape(int(count), int(dim))
+        count = int(np.fromfile(f, dtype=np.uint32, count=1)[0])
+        dim = int(np.fromfile(f, dtype=np.uint32, count=1)[0])
+        data = np.fromfile(f, dtype=np.float32, count=count * dim)
+        return data.reshape(count, dim)
 
 
 DATASET_METADATA: Dict[str, Dict[str, Any]] = {
     "redcaps": {
+        "short_name": "redcaps",
         "name": "RedCaps-512",
         "url": "https://zenodo.org/records/13137120/files/redcaps-512-angular.hdf5?download=1",
         "file": "redcaps-512-angular.hdf5",
         "folder": "redcaps",
         "format": "hdf5",
-        "metric": Metric.FP32_L2,  # Normalized angular embeddings -> L2 space
+        "metric_name": "cosine",
+        "metric": Metric.FP32_L2,
         "dim": 512,
+    },
+    "redcaps-512-angular": {
+        "short_name": "redcaps",
+        "name": "RedCaps-512",
+        "url": "https://zenodo.org/records/13137120/files/redcaps-512-angular.hdf5?download=1",
+        "file": "redcaps-512-angular.hdf5",
+        "folder": "redcaps",
+        "format": "hdf5",
+        "metric_name": "cosine",
+        "metric": Metric.FP32_L2,
+        "dim": 512,
+    },
+    "huffpost": {
+        "short_name": "huffpost",
+        "name": "HuffPost-256",
+        "url": "https://zenodo.org/api/records/13137331/files/huffpost-256-angular.hdf5/content",
+        "file": "huffpost-256-angular.hdf5",
+        "folder": "huffpost",
+        "format": "hdf5",
+        "metric_name": "cosine",
+        "metric": Metric.FP32_L2,
+        "dim": 256,
+    },
+    "huffpost-256-angular": {
+        "short_name": "huffpost",
+        "name": "HuffPost-256",
+        "url": "https://zenodo.org/api/records/13137331/files/huffpost-256-angular.hdf5/content",
+        "file": "huffpost-256-angular.hdf5",
+        "folder": "huffpost",
+        "format": "hdf5",
+        "metric_name": "cosine",
+        "metric": Metric.FP32_L2,
+        "dim": 256,
     },
 }
 
 
 def get_default_cache_dir() -> Path:
-    """Returns the default dataset cache directory (~/.cache/deg_datasets or DEG_CACHE_DIR)."""
-    env_dir = os.environ.get("DEG_CACHE_DIR")
+    """Returns the default dataset cache directory (DEG_DATA_PATH, DEG_CACHE_DIR, or ~/.cache/deg_datasets)."""
+    env_dir = os.environ.get("DEG_DATA_PATH") or os.environ.get("DEG_CACHE_DIR")
     if env_dir:
-        path = Path(env_dir)
+        path = Path(env_dir).expanduser()
     else:
         path = Path.home() / ".cache" / "deg_datasets"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def resolve_metric(metric_name: str) -> Tuple[Metric, bool]:
+    """Maps a metric name ('cosine', 'l2', 'ip') to (deglib.Metric, normalize_vectors)."""
+    m = metric_name.lower()
+    if m in ("cosine", "angular"):
+        # Unit-normalized vectors under L2 distance preserve exact cosine ranking
+        return Metric.FP32_L2, True
+    if m in ("l2", "euclidean"):
+        return Metric.FP32_L2, False
+    if m in ("ip", "mips"):
+        return Metric.FP32_InnerProduct, False
+    raise ValueError(f"Unsupported metric '{metric_name}'. Choose from: cosine, l2, ip")
 
 
 def download_file(url: str, dest_path: Path):
@@ -69,7 +115,6 @@ def download_file(url: str, dest_path: Path):
     if existing_bytes > 0:
         print(f"Resuming download from byte offset {existing_bytes:,} ({existing_bytes / (1024 * 1024):.1f} MB)...")
 
-    # 1. First priority: System curl (supports automatic resume, retries, speed & bytes stats)
     if shutil.which("curl"):
         print(f"Downloading {url}\n  -> {dest_path} (via curl with resume)...")
         cmd = [
@@ -91,7 +136,6 @@ def download_file(url: str, dest_path: Path):
         elif ret.returncode != 0:
             print(f"curl exited with code {ret.returncode}, attempting Python resume fallback...")
 
-    # 2. Fallback: Python requests with HTTP Range header for resume
     import requests
 
     headers = {
@@ -122,7 +166,7 @@ def download_file(url: str, dest_path: Path):
         response.raise_for_status()
         return
 
-    block_size = 4 * 1024 * 1024  # 4MB chunks
+    block_size = 4 * 1024 * 1024
     with open(temp_path, mode) as out_file:
         for chunk in response.iter_content(chunk_size=block_size):
             if chunk:
@@ -163,7 +207,6 @@ def ensure_dataset(dataset_key: str, cache_dir: Path) -> Tuple[Path, Path, Dict[
         target_file = dataset_dir / meta["file"]
         part_file = dataset_dir / (meta["file"] + ".part")
 
-        # Migrate legacy files from cache_dir root if present
         legacy_file = cache_dir / meta["file"]
         legacy_part = cache_dir / (meta["file"] + ".part")
         if not target_file.is_file() and legacy_file.is_file():
@@ -184,66 +227,186 @@ def ensure_dataset(dataset_key: str, cache_dir: Path) -> Tuple[Path, Path, Dict[
 def load_benchmark_dataset(
     dataset_key: str = "redcaps",
     cache_dir: Path | None = None,
-) -> Tuple[np.ndarray, np.ndarray, Metric, Path]:
+    metric_override: str | None = None,
+) -> Tuple[np.ndarray, np.ndarray, Metric, str, str, Path]:
     """
-    Downloads (if necessary) and loads base vectors, query vectors, and dataset directory.
-    Returns: (base_vecs, query_vecs, metric, dataset_dir)
+    Downloads (if necessary) and loads base vectors, query vectors, and metadata.
+    Returns: (base_vecs, query_vecs, deg_metric, metric_name, dataset_short_name, dataset_dir)
     """
     if cache_dir is None:
         cache_dir = get_default_cache_dir()
 
     key = dataset_key.lower()
     dataset_dir, file_path, meta = ensure_dataset(key, cache_dir)
+    metric_name = (metric_override or meta["metric_name"]).lower()
+    deg_metric, should_normalize = resolve_metric(metric_name)
 
     print(f"Reading HDF5 dataset from {file_path}...")
     with h5py.File(file_path, "r") as h5:
-        base_vecs = np.array(h5["train"], dtype=np.float32)
-        query_vecs = np.array(h5["test"], dtype=np.float32)
+        base_vecs = np.ascontiguousarray(h5["train"], dtype=np.float32)
+        query_vecs = np.ascontiguousarray(h5["test"], dtype=np.float32)
 
-    # Normalize if not already unit vectors
-    norms = np.linalg.norm(base_vecs[:100], axis=1)
-    if not np.allclose(norms, 1.0, atol=1e-3):
-        print("Normalizing base and query embeddings to unit length...")
-        base_vecs /= np.linalg.norm(base_vecs, axis=1, keepdims=True)
-        query_vecs /= np.linalg.norm(query_vecs, axis=1, keepdims=True)
+    if should_normalize:
+        norms = np.linalg.norm(base_vecs[:100], axis=1)
+        if not np.allclose(norms, 1.0, atol=1e-3):
+            print("Normalizing base and query embeddings to unit length...")
+            base_vecs /= np.maximum(np.linalg.norm(base_vecs, axis=1, keepdims=True), 1e-12)
+            query_vecs /= np.maximum(np.linalg.norm(query_vecs, axis=1, keepdims=True), 1e-12)
 
-    return base_vecs, query_vecs, meta["metric"], dataset_dir
+    return base_vecs, query_vecs, deg_metric, metric_name, meta["short_name"], dataset_dir
 
 
-def compute_exact_topk_labels(
+def compute_exact_topk(
     active_labels: np.ndarray,
     active_features: np.ndarray,
     queries: np.ndarray,
     k: int = 10,
-    metric: Metric = Metric.FP32_L2,
+    metric_name: str = "cosine",
+    query_batch_size: int = 256,
+    base_chunk_size: int = 50_000,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Compute exact top-k ground truth labels and distances for queries over active_features.
+    Matches CleANN's compute_exact_groundtruth convention.
+    """
+    n_base = len(active_features)
+    n_queries = len(queries)
+    eff_k = min(k, n_base)
+    m = metric_name.lower()
+
+    base_f = np.ascontiguousarray(active_features, dtype=np.float32)
+    queries_f = np.ascontiguousarray(queries, dtype=np.float32)
+
+    if m in ("angular", "cosine"):
+        b_norms = np.linalg.norm(base_f, axis=1, keepdims=True)
+        q_norms = np.linalg.norm(queries_f, axis=1, keepdims=True)
+        base_f = base_f / np.maximum(b_norms, 1e-12)
+        queries_f = queries_f / np.maximum(q_norms, 1e-12)
+        use_ip = True
+    elif m in ("ip", "mips"):
+        use_ip = True
+    elif m in ("euclidean", "l2"):
+        use_ip = False
+    else:
+        raise ValueError(f"Unsupported metric for GT computation: {metric_name}")
+
+    if not use_ip:
+        base_sq = np.sum(base_f * base_f, axis=1)
+
+    gt_ids = np.empty((n_queries, eff_k), dtype=np.int64)
+    gt_dists = np.empty((n_queries, eff_k), dtype=np.float32)
+
+    for q_start in range(0, n_queries, query_batch_size):
+        q_end = min(q_start + query_batch_size, n_queries)
+        q_batch = queries_f[q_start:q_end]
+        if not use_ip:
+            q_sq = np.sum(q_batch * q_batch, axis=1, keepdims=True)
+
+        best_dists = np.full((q_end - q_start, eff_k), np.inf, dtype=np.float32)
+        best_idx = np.full((q_end - q_start, eff_k), -1, dtype=np.int64)
+
+        for b_start in range(0, n_base, base_chunk_size):
+            b_end = min(b_start + base_chunk_size, n_base)
+            b_chunk = base_f[b_start:b_end]
+            dots = q_batch @ b_chunk.T
+            if use_ip:
+                dists = -dots
+            else:
+                dists = q_sq + base_sq[b_start:b_end][None, :] - 2.0 * dots
+                np.maximum(dists, 0.0, out=dists)
+
+            chunk_k = min(eff_k, b_end - b_start)
+            part_idx = np.argpartition(dists, chunk_k - 1, axis=1)[:, :chunk_k]
+            row_idx = np.arange(q_end - q_start)[:, None]
+            part_dists = dists[row_idx, part_idx]
+            part_global = b_start + part_idx
+
+            merged_dists = np.concatenate([best_dists, part_dists], axis=1)
+            merged_idx = np.concatenate([best_idx, part_global], axis=1)
+            top_k = np.argpartition(merged_dists, eff_k - 1, axis=1)[:, :eff_k]
+            best_dists = merged_dists[row_idx, top_k]
+            best_idx = merged_idx[row_idx, top_k]
+
+        order = np.argsort(best_dists, axis=1)
+        row_idx = np.arange(q_end - q_start)[:, None]
+        sorted_pos = best_idx[row_idx, order]
+        gt_ids[q_start:q_end] = active_labels[sorted_pos]
+        gt_dists[q_start:q_end] = best_dists[row_idx, order]
+
+    return gt_ids, gt_dists
+
+
+def get_or_create_rolling_update_ground_truth(
+    base_vectors: np.ndarray,
+    queries: np.ndarray,
+    dataset_name: str,
+    window_size: int,
+    batch_size: int,
+    rounds: int,
+    k: int,
+    metric_name: str = "cosine",
+    gt_data_prefix: Path | None = None,
+    shuffled_data: bool = False,
+    save: bool = True,
 ) -> np.ndarray:
     """
-    Compute exact top-k ground truth labels for queries over the current active vectors.
+    Loads or computes exact Top-k rolling-update ground truth in CleANN's HDF5 format.
+    Returns an int64 array of shape (rounds + 1, len(queries), k) where index 0 is the
+    initial window [0, window_size) and index r (1..rounds) is [r*batch_size, r*batch_size + window_size).
     """
-    num_queries = len(queries)
-    gt_labels = np.empty((num_queries, k), dtype=np.uint32)
+    suffix = "_shuffled" if shuffled_data else ""
+    if gt_data_prefix is None:
+        base_dir = get_default_cache_dir() / dataset_name
+    else:
+        base_dir = Path(gt_data_prefix).expanduser()
 
-    # Process queries in chunks to bound memory usage
-    chunk_size = 200
-    for q_start in range(0, num_queries, chunk_size):
-        q_end = min(q_start + chunk_size, num_queries)
-        q_chunk = queries[q_start:q_end]
+    gt_dir = base_dir / "groundtruth" / f"{dataset_name}_{metric_name}_{window_size}_{rounds}{suffix}"
+    gt_file = gt_dir / f"{dataset_name}_{window_size}_rolling_update_gt.hdf5"
 
-        if metric == Metric.FP32_InnerProduct:
-            sims = np.dot(q_chunk, active_features.T)
-            topk_idx = np.argpartition(-sims, k, axis=1)[:, :k]
-            row_indices = np.arange(q_end - q_start)[:, None]
-            sorted_order = np.argsort(-sims[row_indices, topk_idx], axis=1)
-        else:
-            # Minimizing L2 distance
-            q_norm_sq = np.sum(q_chunk**2, axis=1, keepdims=True)
-            act_norm_sq = np.sum(active_features**2, axis=1, keepdims=True).T
-            dists = q_norm_sq + act_norm_sq - 2.0 * np.dot(q_chunk, active_features.T)
-            topk_idx = np.argpartition(dists, k, axis=1)[:, :k]
-            row_indices = np.arange(q_end - q_start)[:, None]
-            sorted_order = np.argsort(dists[row_indices, topk_idx], axis=1)
+    if gt_file.is_file():
+        with h5py.File(gt_file, "r") as f:
+            file_rounds = int(f.attrs.get("batch_num", -1))
+            file_metric = str(f.attrs.get("metric", ""))
+            neighbors = f["neighbors"]
+            if (
+                file_rounds == rounds
+                and file_metric == metric_name
+                and neighbors.shape[0] >= rounds + 1
+                and neighbors.shape[1] >= len(queries)
+                and neighbors.shape[2] >= k
+            ):
+                print(f"Loaded cached rolling-update ground truth from {gt_file}")
+                return np.array(neighbors[: rounds + 1, : len(queries), :k], dtype=np.int64)
 
-        sorted_topk_idx = topk_idx[row_indices, sorted_order]
-        gt_labels[q_start:q_end] = active_labels[sorted_topk_idx]
+    print(
+        f"Computing rolling-update ground truth ({rounds + 1} batches x {len(queries):,} queries x k={k})..."
+    )
+    all_ids = np.empty((rounds + 1, len(queries), k), dtype=np.int64)
+    all_dists = np.empty((rounds + 1, len(queries), k), dtype=np.float32)
 
-    return gt_labels
+    for idx in range(rounds + 1):
+        start = idx * batch_size
+        end = start + window_size
+        active_labels = np.arange(start, end, dtype=np.int64)
+        gt_ids, gt_dists = compute_exact_topk(
+            active_labels,
+            base_vectors[start:end],
+            queries,
+            k=k,
+            metric_name=metric_name,
+        )
+        all_ids[idx] = gt_ids
+        all_dists[idx] = gt_dists
+        if (idx + 1) % 10 == 0 or idx == rounds:
+            print(f"  GT progress: {idx + 1}/{rounds + 1} batches")
+
+    if save:
+        gt_dir.mkdir(parents=True, exist_ok=True)
+        with h5py.File(gt_file, "w") as f:
+            f.attrs["batch_num"] = rounds
+            f.attrs["metric"] = metric_name
+            f.create_dataset("neighbors", data=all_ids)
+            f.create_dataset("distances", data=all_dists)
+        print(f"Saved rolling-update ground truth to {gt_file}")
+
+    return all_ids
