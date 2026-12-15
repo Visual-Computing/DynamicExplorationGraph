@@ -19,7 +19,20 @@ SearchResults = cpp_search.SearchResults
 
 class Filter:
     """
-    Bitset filter restricting graph search and exploration to a subset of external labels.
+    Bitset filter restricting graph search, ``Searcher.search``, and ``Reranker.rerank``
+    to a subset of external labels.
+
+    Parameters
+    ----------
+    valid_labels : np.ndarray or sequence of int
+        1D array/sequence of allowed non-negative integer labels.
+    max_value : int, default=-1
+        Upper bound for bitset indices. When ``-1``, inferred as ``max(valid_labels)``
+        (or ``0`` if empty).
+    max_label_count : int, default=-1
+        Denominator used for ``inclusion_rate``. When ``-1``, defaults to
+        ``max_value + 1`` (when ``max_value >= 0`` or ``valid_labels`` is non-empty,
+        otherwise ``0``).
     """
 
     def __init__(self, valid_labels: np.ndarray, max_value: int = -1, max_label_count: int = -1):
@@ -27,13 +40,15 @@ class Filter:
         if self.valid_labels.ndim != 1:
             raise ValueError(f"valid_labels must be a 1D array, got shape {self.valid_labels.shape}")
         if self.valid_labels.size == 0:
-            self.max_value = 0 if max_value < 0 else max_value
-            self.max_label_count = 0 if max_label_count < 0 else max_label_count
+            self.max_value = 0 if max_value < 0 else int(max_value)
+            self.max_label_count = (
+                (self.max_value + 1 if max_value >= 0 else 0) if max_label_count < 0 else int(max_label_count)
+            )
             valid_c = np.empty(0, dtype=np.int32)
         else:
             valid_c = assure_contiguous(self.valid_labels.astype(np.int32, copy=False), "valid_labels")
             self.max_value = int(valid_c.max()) if max_value < 0 else int(max_value)
-            self.max_label_count = int(valid_c.size) if max_label_count < 0 else int(max_label_count)
+            self.max_label_count = (self.max_value + 1) if max_label_count < 0 else int(max_label_count)
         self.filter_cpp = cpp_search.create_filter(valid_c, self.max_value, self.max_label_count)
 
     @classmethod
@@ -296,12 +311,36 @@ class Reranker:
         threads: int = 0,
         return_distances: bool = False,
         unsorted: bool = False,
+        filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
     ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """
         Score and rank ``candidate_indices`` for ``queries`` against stored base vectors.
+
+        Parameters
+        ----------
+        queries : np.ndarray
+            2D query matrix of shape ``(n_queries, dim)``.
+        candidate_indices : np.ndarray
+            2D ``uint32`` array of candidate IDs of shape ``(n_queries, n_candidates)``.
+        k_top : int, default=0
+            Number of top candidates to return per query (``0`` returns all candidates).
+        threads : int, default=0
+            Worker thread count (``0`` uses all CPU cores).
+        return_distances : bool, default=False
+            If ``True``, returns ``(indices, distances)`` instead of ``indices``.
+        unsorted : bool, default=False
+            If ``True``, skips final ascending distance ordering.
+        filter_labels : Filter, np.ndarray, or sequence of int, optional
+            Optional filter restricting eligible candidate IDs before scoring.
         """
         queries = np.ascontiguousarray(queries)
         cand = np.ascontiguousarray(candidate_indices, dtype=np.uint32)
+        if filter_labels is None:
+            filter_cpp = None
+        elif type(filter_labels) is Filter:
+            filter_cpp = filter_labels.filter_cpp
+        else:
+            filter_cpp = Filter(np.asarray(filter_labels), max_value=self.get_num_base_vectors()).filter_cpp
         return self._reranker_cpp.rerank(
             queries,
             cand,
@@ -309,6 +348,7 @@ class Reranker:
             threads=int(threads),
             return_distances=bool(return_distances),
             unsorted=bool(unsorted),
+            filter=filter_cpp,
         )
 
 
@@ -321,10 +361,14 @@ def rerank(
     threads: int = 0,
     return_distances: bool = False,
     unsorted: bool = False,
+    filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
 ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
     """
     Stateless candidate reranking convenience function.
     Defaults ``base_vectors`` to ``queries`` (self-join) when ``None``.
+
+    Supports optional ``filter_labels`` (``Filter``, 1D ``np.ndarray``, or sequence of
+    allowed candidate IDs) to filter candidates prior to distance evaluation.
     """
     target_vecs = queries if base_vectors is None else base_vectors
     ranker = Reranker(metric=metric, base_vectors=target_vecs, optimize=False, threads=threads)
@@ -335,6 +379,7 @@ def rerank(
         threads=threads,
         return_distances=return_distances,
         unsorted=unsorted,
+        filter_labels=filter_labels,
     )
 
 
@@ -416,17 +461,31 @@ class Searcher:
         return_distances: bool = False,
         unsorted: bool = False,
         max_distance_computation_count: int = 0,
+        filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
     ) -> SearchResults:
         """
         Search for the ``k`` nearest neighbors of a 1D query or 2D query batch.
 
-        Returns a ``SearchResults`` object with zero-copy NumPy ``.indices``,
-        optional ``.distances`` (or ``None`` when ``return_distances=False``),
-        and traversal telemetry (``.graph_distance_count``, ``.rerank_distance_count``,
+        Returns a ``SearchResults`` object with zero-copy NumPy ``.indices`` (exact
+        length ``found <= k`` for single queries without padding; rectangular ``(N, k)``
+        padded with ``UINT32_MAX`` for 2D batches), optional ``.distances`` (or ``None``
+        when ``return_distances=False``; batch missing slots padded with ``NaN``), and
+        traversal telemetry (``.graph_distance_count``, ``.rerank_distance_count``,
         ``.graph_hop_count``).
+
+        Pass ``filter_labels`` (a precomputed :class:`Filter`, 1D ``np.ndarray``, or
+        sequence of allowed external labels) to constrain results; ``None`` incurs zero
+        overhead on the unfiltered path.
         """
         if type(query) is not np.ndarray:
             query = np.ascontiguousarray(query, dtype=np.float32)
+
+        if filter_labels is None:
+            filter_cpp = None
+        elif type(filter_labels) is Filter:
+            filter_cpp = filter_labels.filter_cpp
+        else:
+            filter_cpp = Filter(np.asarray(filter_labels), max_value=self.graph.size()).filter_cpp
 
         return self._searcher_cpp.search(
             query,
@@ -437,6 +496,7 @@ class Searcher:
             return_distances,
             unsorted,
             max_distance_computation_count,
+            filter_cpp,
         )
 
     def optimize(

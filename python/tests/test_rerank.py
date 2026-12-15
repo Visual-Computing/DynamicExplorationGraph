@@ -276,3 +276,28 @@ class TestRerankerClass:
 
             r_graph_fp16 = graph.to_reranker(Metric.FP16_L2.with_instruction(isa))
             assert r_graph_fp16.get_instruction() == isa
+
+    def test_rerank_with_filter_labels(self):
+        base = np.zeros((6, self.dims), dtype=np.float32)
+        for i in range(6):
+            base[i, 0] = float(i)
+        queries = np.zeros((2, self.dims), dtype=np.float32)
+        queries[1, 0] = 5.0
+        candidates = np.array([[0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]], dtype=np.uint32)
+
+        flt = deglib.search.Filter(np.array([2, 4], dtype=np.int32), max_value=6)
+        idx, dist = deglib.search.rerank(
+            self.metric, queries, candidates, base, k_top=3, return_distances=True, filter_labels=flt
+        )
+        assert idx.shape == (2, 3)
+        np.testing.assert_array_equal(idx[0], [2, 4, np.iinfo(np.uint32).max])
+        np.testing.assert_array_equal(idx[1], [4, 2, np.iinfo(np.uint32).max])
+        np.testing.assert_allclose(dist[0, :2], [4.0, 16.0], rtol=1e-5)
+
+        rr = deglib.Reranker(self.metric, base)
+        idx_list = rr.rerank(queries, candidates, k_top=2, filter_labels=[1, 3, 5])
+        np.testing.assert_array_equal(idx_list[0], [1, 3])
+        np.testing.assert_array_equal(idx_list[1], [5, 3])
+
+        idx_empty = rr.rerank(queries, candidates, k_top=2, filter_labels=[])
+        assert np.all(idx_empty == np.iinfo(np.uint32).max)

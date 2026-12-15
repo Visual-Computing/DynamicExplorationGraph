@@ -723,6 +723,12 @@ class InternalGraph {
         return ws;
     }
 
+    /// Returns true when brute-force evaluation over valid filter labels is faster than graph traversal.
+    [[nodiscard]] static inline bool should_brute_force_filter(size_t vertex_count, const deglib::search::Filter& filter) noexcept {
+        const size_t valid_count = filter.size();
+        return vertex_count < 1'000 || valid_count < 5'000 || (valid_count * 20 < vertex_count);
+    }
+
   private:
     void validate_query_bytes(size_t query_bytes) const {
         if (query_bytes < getFeatureSpace().get_data_size()) {
@@ -848,6 +854,74 @@ class InternalGraph {
         }
     };
 
+    template <typename GraphType, bool UsePool>
+    static void searchFilterBruteForceImpl(
+        SearchWorkspace& ws,
+        const GraphType& self,
+        const std::byte* query,
+        const size_t k,
+        const deglib::search::Filter& filter
+    ) {
+        if (filter.empty() || k == 0) {
+            ws.graph_distance_count = 0;
+            ws.graph_hop_count = 0;
+            return;
+        }
+
+        const NeighborEvaluator evaluate(self, query);
+        constexpr size_t kBatch = 64;
+        alignas(64) uint32_t batch_ids[kBatch];
+        alignas(64) const void* batch_features[kBatch];
+        size_t batch_count = 0;
+        uint32_t bf_dist_count = 0;
+
+        auto flush_batch = [&](size_t count) {
+            if constexpr (UsePool) {
+                auto& valid_results = ws.pool;
+                evaluate({batch_ids, count}, {batch_features, count}, [&](const uint32_t valid_index, const float distance) {
+                    valid_results.insert(valid_index, distance);
+                });
+            } else {
+                auto& results = ws.results;
+                auto radius = (results.size() < k) ? std::numeric_limits<float>::max() : results.top().getDistance();
+                evaluate({batch_ids, count}, {batch_features, count}, [&](const uint32_t valid_index, const float distance) {
+                    if (distance < radius) {
+                        if (results.size() < k) {
+                            results.emplace(valid_index, distance);
+                            if (results.size() == k) {
+                                radius = results.top().getDistance();
+                            }
+                        } else {
+                            radius = results.replace_top(valid_index, distance).getDistance();
+                        }
+                    }
+                });
+            }
+            bf_dist_count += static_cast<uint32_t>(count);
+        };
+
+        filter.for_each_valid_label([&](int raw_label) {
+            const uint32_t valid_label = static_cast<uint32_t>(raw_label);
+            if (!self.hasVertex(valid_label)) return;
+            const uint32_t valid_index = self.getInternalIndex(valid_label);
+            batch_ids[batch_count] = valid_index;
+            batch_features[batch_count] = self.feature_by_index(valid_index);
+            if (++batch_count == kBatch) {
+                flush_batch(kBatch);
+                batch_count = 0;
+            }
+        });
+        if (batch_count > 0) {
+            flush_batch(batch_count);
+        }
+
+        if constexpr (UsePool) {
+            ws.pool.truncate(static_cast<uint32_t>(k));
+        }
+        ws.graph_distance_count = bf_dist_count;
+        ws.graph_hop_count = 0;
+    }
+
     /**
      * Statically dispatched exploration and k-NN search implementation.
      * Inlines graph member accesses (features, neighbors, labels) via GraphType to avoid vtable calls.
@@ -869,6 +943,17 @@ class InternalGraph {
         ws.reset_for_eps(k, self.edges_per_vertex_);
         if (k == 0) return;
 
+        // if the filter is empty or only contains few valid ids brute force them all (when no distance budget is active)
+        if constexpr (use_filter) {
+            if (filter->empty()) return;
+            if constexpr (!use_max_distance_count) {
+                if (should_brute_force_filter(vertex_count, *filter)) {
+                    searchFilterBruteForceImpl<GraphType, /*UsePool=*/false>(ws, self, query, k, *filter);
+                    return;
+                }
+            }
+        }
+
         const auto dist_func = self.feature_space_.get_dist_func();
         const auto dist_func_param = self.feature_space_.get_dist_func_param();
 
@@ -879,33 +964,6 @@ class InternalGraph {
 
         auto& next_vertices = ws.next_vertices;
         auto& results = ws.results;
-
-        // if the filter only contains few valid ids brute force them all
-        if constexpr (use_filter) {
-            if (vertex_count < 1'000 || (filter->get_inclusion_rate() * vertex_count) < 10'000 || filter->get_inclusion_rate() < 0.10f) {
-                uint32_t bf_dist_count = 0;
-                auto radius = std::numeric_limits<float>::max();
-                filter->for_each_valid_label([&](uint32_t valid_label) {
-                    auto valid_index = self.getInternalIndex(valid_label);
-                    const auto feature = self.feature_by_index(valid_index);
-                    const auto distance = dist_func(query, feature, dist_func_param);
-                    ++bf_dist_count;
-
-                    // remember the vertex, if its better than the worst in the result list
-                    if (distance < radius) {
-                        results.emplace(valid_index, distance);
-
-                        // update the search radius
-                        if (results.size() > k) {
-                            results.pop();
-                            radius = results.top().getDistance();
-                        }
-                    }
-                });
-                ws.graph_distance_count = bf_dist_count;
-                return;
-            }
-        }
 
         uint32_t dist_count = 0;
         uint32_t hop_count = 0;
@@ -1079,6 +1137,21 @@ class InternalGraph {
         const uint32_t max_distance_computation_count
     ) {
         const size_t vertex_count = self.size();
+        const size_t eff_k = std::min(vertex_count, static_cast<size_t>(k));
+        if constexpr (use_filter) {
+            if (filter->empty() || eff_k == 0) {
+                ws.reset_for_ef(k, 1, self.edges_per_vertex_, /*need_queue=*/false);
+                return;
+            }
+            if constexpr (!use_max_distance_count) {
+                if (should_brute_force_filter(vertex_count, *filter)) {
+                    ws.reset_for_ef(static_cast<uint32_t>(eff_k), static_cast<uint32_t>(eff_k), self.edges_per_vertex_, /*need_queue=*/false);
+                    searchFilterBruteForceImpl<GraphType, /*UsePool=*/true>(ws, self, query, eff_k, *filter);
+                    return;
+                }
+            }
+        }
+
         ws.reset_for_ef(k, ef, self.edges_per_vertex_, /*need_queue=*/true);
         if (vertex_count == 0 || k == 0) return;
 

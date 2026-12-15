@@ -67,6 +67,28 @@ class TestFilterIntegration:
         k = 5
         res = self.graph.search(self.query, filter_labels=Filter(no_labels, max_value=0), eps_or_ef=0.1, k=k)
         results, dists = res.indices, res.distances
-        assert results.shape[-1] == k
+        assert results.shape == (0,)
+        assert dists.shape == (0,)
+
+    def test_filter_no_valid_labels_batch(self):
+        no_labels = np.array([], dtype=np.int32)
+        k = 5
+        queries = np.stack([self.query, self.query], axis=0)
+        res = self.graph.search(queries, filter_labels=Filter(no_labels, max_value=0), eps_or_ef=0.1, k=k)
+        results, dists = res.indices, res.distances
+        assert results.shape == (2, k)
+        assert dists.shape == (2, k)
         assert np.all(results == np.iinfo(np.uint32).max)
         assert np.all(np.isnan(dists))
+
+    def test_filter_max_label_count_default_and_cpp_props(self):
+        labels = np.array([0, 2, 4, 9], dtype=np.int32)
+        f = Filter(labels, max_value=99)
+        assert f.max_label_count == 100
+        assert len(f.filter_cpp) == 4
+        assert f.filter_cpp.is_valid(4)
+        assert not f.filter_cpp.is_valid(5)
+        assert f.filter_cpp.inclusion_rate == pytest.approx(0.04)
+
+        f_empty = Filter(np.array([], dtype=np.int32))
+        assert f_empty.filter_cpp.inclusion_rate == 0.0

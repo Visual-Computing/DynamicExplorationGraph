@@ -642,15 +642,20 @@ Search result filtering and post-search candidate reranking.
 ```cpp
 namespace deglib::search {
 
-/// Bitset filter to restrict ANNS search/explore results to allowed external labels
+/// Bitset filter to restrict ANNS search, exploration, or candidate reranking to allowed labels
 class Filter {
 public:
-    Filter(int* valid_labels, size_t size, size_t max_value, size_t max_label_count);
+    Filter(const int* valid_labels, size_t size, size_t max_value, size_t max_label_count);
+    Filter(std::span<const int> valid_labels, size_t max_value, size_t max_label_count);
+    Filter(std::span<const uint32_t> valid_labels, size_t max_value, size_t max_label_count);
 
-    bool is_valid(int label);               ///< Check if label passes filter
-    size_t size();                          ///< Number of valid labels
-    double get_inclusion_rate();            ///< Ratio of valid labels to total labels
-    void for_each_valid_label(auto func);   ///< Iterate over all valid labels
+    bool is_valid(uint32_t label) const noexcept;  ///< Check if unsigned label passes filter
+    bool is_valid(int label) const noexcept;       ///< Check if signed label passes filter
+    size_t size() const noexcept;                  ///< Number of unique valid labels
+    bool empty() const noexcept;                   ///< True when zero valid labels are set
+    double get_inclusion_rate() const noexcept;    ///< Ratio of valid labels to max_label_count (0.0 when 0)
+    template <typename FUNC>
+    void for_each_valid_label(FUNC&& func) const;  ///< Iterate over all valid labels in ascending order
 };
 
 /// Stateful reranker holding base vectors for repeated exact-distance candidate reranking.
@@ -672,24 +677,93 @@ public:
         std::vector<std::shared_ptr<deglib::transformation::FeatureTransformation>> transformations = {}
     );
 
-    const FloatSpace& getSpace() const;             ///< Distance metric and dimensionality
-    const std::byte* getBaseVectors() const;        ///< Held base vectors (row c scored for candidate c)
-    size_t getNumBaseVectors() const;               ///< Number of held base vectors
-    int32_t getPo() const;                          ///< Rerank feature prefetch offset (0 = prefetch disabled)
-    int32_t getPl() const;                          ///< Cache lines prefetched per feature vector (0 = whole vector)
-    void setPrefetch(int32_t po, int32_t pl);       ///< Set both prefetch parameters at once (values <= 0 disable)
+    const FloatSpace& getSpace() const noexcept;    ///< Distance metric and dimensionality
+    const void* getBaseVectors() const noexcept;    ///< Held base vectors (row c scored for candidate c)
+    const std::byte* getBaseVector(size_t index) const noexcept;
+    size_t getNumBaseVectors() const noexcept;      ///< Number of held base vectors
+    int32_t getPo() const noexcept;                 ///< Rerank feature prefetch offset (0 = prefetch disabled)
+    int32_t getPl() const noexcept;                 ///< Cache lines prefetched per feature vector (0 = whole vector)
 
-    /// Rerank candidate indices for one query, returning the top-k as a ResultSet (max-heap)
-    ResultSet rerank(span<const byte> query, span<const uint32_t> candidate_indices, uint32_t k) const;
+    /// Rerank candidate indices for one query, returning top-k as a ResultSet (max-heap)
+    ResultSet rerank(
+        std::span<const std::byte> query,
+        std::span<const uint32_t> candidates,
+        uint32_t k,
+        const Filter* filter = nullptr
+    ) const;
+
+    /// Zero-allocation single-query rerank into pre-allocated destination spans
+    uint32_t rerank(
+        std::span<const std::byte> query,
+        std::span<const uint32_t> candidates,
+        uint32_t k,
+        std::span<uint32_t> out_indices,
+        std::span<float> out_distances = {},
+        bool return_distances = false,
+        bool unsorted = false,
+        const Filter* filter = nullptr
+    ) const;
+
+    /// Typed single-query rerank for float32 / uint16_t (FP16) queries
+    uint32_t rerank_f32(
+        std::span<const float> query,
+        std::span<const uint32_t> candidates,
+        uint32_t k,
+        std::span<uint32_t> out_indices,
+        std::span<float> out_distances = {},
+        bool return_distances = false,
+        bool unsorted = false,
+        size_t transform_offset = 0,
+        const Filter* filter = nullptr
+    ) const;
+    uint32_t rerank_f16(
+        std::span<const uint16_t> query,
+        std::span<const uint32_t> candidates,
+        uint32_t k,
+        std::span<uint32_t> out_indices,
+        std::span<float> out_distances = {},
+        bool return_distances = false,
+        bool unsorted = false,
+        const Filter* filter = nullptr
+    ) const;
+    template <typename QueryT>
+    uint32_t rerank(
+        std::span<const QueryT> query,
+        std::span<const uint32_t> candidates,
+        uint32_t k,
+        std::span<uint32_t> out_indices,
+        std::span<float> out_distances = {},
+        bool return_distances = false,
+        bool unsorted = false,
+        const Filter* filter = nullptr
+    ) const;
 
     /// Multi-threaded batch reranking of candidate indices for many queries
-    vector<ResultSet> rerank(
-        const void* queries, size_t num_queries, const uint32_t* base_candidates,
-        size_t candidates_per_query, size_t k_top = 0, size_t num_threads = 0
+    std::vector<ResultSet> rerank(
+        std::span<const std::byte> queries,
+        size_t num_queries,
+        std::span<const uint32_t> candidates,
+        size_t candidates_per_query,
+        uint32_t k_top = 0,
+        size_t num_threads = 0,
+        const Filter* filter = nullptr
+    ) const;
+    void rerank(
+        std::span<const std::byte> queries,
+        size_t num_queries,
+        std::span<const uint32_t> candidates,
+        size_t candidates_per_query,
+        uint32_t k_top,
+        std::span<uint32_t> out_indices,
+        std::span<float> out_distances,
+        bool return_distances,
+        bool unsorted,
+        size_t num_threads = 0,
+        const Filter* filter = nullptr
     ) const;
 
     /// Auto-tune rerank prefetch parameters (po, pl) by timing reranking over sampled base vectors
-    void optimize(size_t num_sample_queries = 300, size_t num_candidates = 150, uint32_t k = 100, size_t num_threads = 1);
+    void optimize(size_t num_sample_queries = 300, size_t num_candidates = 150);
 };
 
 /// Unified single-query and batch search result container with traversal telemetry.
@@ -932,7 +1006,8 @@ public:
         float rerank_factor = 1.0f,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const;
 
     template <typename T>
@@ -943,7 +1018,8 @@ public:
         float rerank_factor = 1.0f,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const;
 
     template <typename T>
@@ -958,7 +1034,8 @@ public:
         size_t threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const;
 
     template <typename T>
@@ -971,7 +1048,8 @@ public:
         size_t threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const;
 };
 
@@ -1178,6 +1256,9 @@ public:
     void explore_ef(SearchWorkspace& ws, uint32_t entry_index, uint32_t k, uint32_t ef, uint32_t max_dc = 0, bool include_entry = true, const Filter* filter = nullptr) const;
     SearchWorkspace explore_ef(uint32_t entry_index, uint32_t k, uint32_t ef, uint32_t max_dc = 0, bool include_entry = true, const Filter* filter = nullptr) const;
     virtual std::vector<ObjectDistance> hasPath(const std::vector<uint32_t>& entry_indices, uint32_t to_vertex, float eps, uint32_t k) const = 0;
+
+    /// Returns true when brute-force evaluation over valid filter labels is faster than graph traversal
+    static bool should_brute_force_filter(size_t vertex_count, const deglib::search::Filter& filter) noexcept;
 
     // --- Traversal Prefetch Tuning ---
     int32_t getPo() const;                               ///< Feature prefetch offset (candidates ahead)

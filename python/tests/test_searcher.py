@@ -724,3 +724,70 @@ def test_searcher_helper_reranker_shorthands():
 
     with pytest.raises(TypeError):
         deglib.searcher(graph, reranker=123, optimize=False, threads=1)
+
+
+def test_searcher_filter_modes_and_inputs():
+    data = _make_clustered_searcher_data(1200, 16, clusters=10, seed=53)
+    graph = deglib.build(data, metric="l2", edges_per_vertex=16, threads=2, optimize=False)
+    searcher = deglib.searcher(graph, optimize=True, threads=2)
+
+    sparse_ids = np.arange(0, 1200, 20, dtype=np.int32)  # 60 items (5% -> brute-force)
+    dense_ids = np.arange(0, 1200, 2, dtype=np.int32)  # 600 items (50% -> graph traversal)
+    tiny_ids = [5, 19, 100]
+    empty_filter = deglib.search.Filter(np.empty(0, dtype=np.int32), max_value=1200)
+    sparse_filter = deglib.search.Filter(sparse_ids, max_value=1200)
+    dense_filter = deglib.search.Filter(dense_ids, max_value=1200)
+
+    q = data[20]
+    for param in (0.15, 32.0):
+        res_sparse = searcher.search(q, k=5, eps_or_ef=param, return_distances=True, filter_labels=sparse_filter)
+        assert res_sparse.indices.shape == (5,)
+        assert res_sparse.indices[0] == 20
+        assert res_sparse.distances[0] == pytest.approx(0.0, abs=1e-5)
+        assert np.all(np.isin(res_sparse.indices, sparse_ids))
+
+        res_dense = searcher.search(q, k=5, eps_or_ef=param, return_distances=True, filter_labels=dense_filter)
+        assert res_dense.indices.shape == (5,)
+        assert res_dense.indices[0] == 20
+        assert np.all(np.isin(res_dense.indices, dense_ids))
+
+        # Array / list input + <k results -> exact length without padding
+        res_tiny = searcher.search(q, k=5, eps_or_ef=param, return_distances=True, filter_labels=tiny_ids)
+        assert res_tiny.indices.shape == (3,)
+        assert res_tiny.distances.shape == (3,)
+        assert set(res_tiny.indices.tolist()) == set(tiny_ids)
+
+        # Empty filter -> 0 results, no padding
+        res_empty = searcher.search(q, k=5, eps_or_ef=param, return_distances=True, filter_labels=empty_filter)
+        assert res_empty.indices.shape == (0,)
+        assert res_empty.distances.shape == (0,)
+
+        # Batch search pads <k and empty filters with UINT32_MAX / NaN
+        batch_res = searcher.search(
+            data[:4], k=5, eps_or_ef=param, threads=2, return_distances=True, filter_labels=tiny_ids
+        )
+        assert batch_res.indices.shape == (4, 5)
+        assert batch_res.distances.shape == (4, 5)
+        assert np.all(batch_res.indices[:, 3:] == np.iinfo(np.uint32).max)
+        assert np.all(np.isnan(batch_res.distances[:, 3:]))
+
+        batch_empty = searcher.search(
+            data[:4], k=5, eps_or_ef=param, threads=2, return_distances=True, filter_labels=empty_filter
+        )
+        assert batch_empty.indices.shape == (4, 5)
+        assert np.all(batch_empty.indices == np.iinfo(np.uint32).max)
+        assert np.all(np.isnan(batch_empty.distances))
+
+
+def test_searcher_filter_with_quantized_graph_and_reranker():
+    data = _make_clustered_searcher_data(200, 32, clusters=8, seed=61)
+    graph = deglib.build(data, metric="l2", edges_per_vertex=16, threads=1, optimize=False)
+    searcher = deglib.searcher(graph, compress="8bit", reranker="16bit", optimize=True, threads=1)
+
+    allowed = np.arange(0, 200, 3, dtype=np.int32)
+    flt = deglib.search.Filter(allowed, max_value=200)
+    res = searcher.search(data[6], k=5, eps_or_ef=32.0, rerank_factor=2.0, return_distances=True, filter_labels=flt)
+    assert res.indices.shape == (5,)
+    assert res.indices[0] == 6
+    assert res.rerank_distance_count > 0
+    assert np.all(np.isin(res.indices, allowed))

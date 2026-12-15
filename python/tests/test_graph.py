@@ -318,19 +318,23 @@ def test_small_filters(conf: Configuration):
         k = 400
 
         valid_labels = np.random.choice(conf.graph.size(), size=n_valid, replace=False)
-        res = conf.graph.search(conf.query, filter_labels=Filter(valid_labels), eps_or_ef=0.01, k=k)
+        flt = Filter(valid_labels)
+        res = conf.graph.search(conf.query, filter_labels=flt, eps_or_ef=0.01, k=k)
         results, _dists = res.indices, res.distances
 
-        assert results.shape[-1] == k
-
-        valid_results = results[results != np.iinfo(np.uint32).max]
-        if not np.all(np.isin(valid_results, valid_labels)):
-            raise ValueError("Found results that should have been filtered out.")
+        expected_count = min(k, n_valid)
+        assert results.shape == (expected_count,)
+        assert _dists.shape == (expected_count,)
+        assert np.all(np.isin(results, valid_labels))
 
         if n_valid < k:
+            batch_res = conf.graph.search(np.stack([conf.query, conf.query]), filter_labels=flt, eps_or_ef=0.01, k=k)
+            assert batch_res.indices.shape == (2, k)
+            assert batch_res.distances.shape == (2, k)
             num_unfilled = k - n_valid
-            assert np.sum(results == np.iinfo(np.uint32).max) == num_unfilled
-            assert np.sum(np.isnan(_dists)) == num_unfilled
+            for row in range(2):
+                assert np.sum(batch_res.indices[row] == np.iinfo(np.uint32).max) == num_unfilled
+                assert np.sum(np.isnan(batch_res.distances[row])) == num_unfilled
 
 
 @pytest.mark.parametrize("conf", configurations[:1])
@@ -341,13 +345,17 @@ def test_filter_edge_cases(conf: Configuration):
     results_all = conf.graph.search(conf.query, filter_labels=Filter(all_labels), eps_or_ef=0.1, k=k).indices
     assert results_all.shape[-1] == k
 
-    # No valid labels filter with max_value specified
+    # No valid labels filter with max_value specified: single query returns empty, batch returns padded
     no_labels = np.array([], dtype=np.int32)
-    r_none = conf.graph.search(conf.query, filter_labels=Filter(no_labels, max_value=0), eps_or_ef=0.1, k=k)
-    results_none, dists_none = r_none.indices, r_none.distances
-    assert results_none.shape[-1] == k
-    assert np.all(results_none == np.iinfo(np.uint32).max)
-    assert np.all(np.isnan(dists_none))
+    empty_flt = Filter(no_labels, max_value=0)
+    r_none = conf.graph.search(conf.query, filter_labels=empty_flt, eps_or_ef=0.1, k=k)
+    assert r_none.indices.shape == (0,)
+    assert r_none.distances.shape == (0,)
+
+    r_none_batch = conf.graph.search(np.stack([conf.query, conf.query]), filter_labels=empty_flt, eps_or_ef=0.1, k=k)
+    assert r_none_batch.indices.shape == (2, k)
+    assert np.all(r_none_batch.indices == np.iinfo(np.uint32).max)
+    assert np.all(np.isnan(r_none_batch.distances))
 
 
 def _build_test_graph_with_distinct_labels(samples=50, dims=16, edges_per_vertex=10):

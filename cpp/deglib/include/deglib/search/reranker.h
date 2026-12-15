@@ -112,6 +112,7 @@ class Reranker {
      * Out-of-range base indices are skipped directly (no sentinel + isfinite scan needed).
      * Returns the number of valid entries written to `scratch`.
      */
+    template <bool UseFilter = false>
     static inline size_t score_all(
         std::vector<deglib::graph::ObjectDistance>& scratch,
         const deglib::distances::FloatSpace& space,
@@ -121,7 +122,8 @@ class Reranker {
         std::span<const std::byte> query,
         std::span<const uint32_t> candidates,
         int32_t po,
-        int32_t pl
+        int32_t pl,
+        const Filter* filter = nullptr
     ) {
         const auto* q = query.data();
         const auto* base_bytes = reinterpret_cast<const uint8_t*>(base);
@@ -142,6 +144,9 @@ class Reranker {
         for (size_t j = 0; j < n; ++j) {
             const uint32_t cand = candidates[j];
             if (cand >= num_base) continue;
+            if constexpr (UseFilter) {
+                if (!filter->is_valid(cand)) continue;
+            }
             ids[batch] = cand;
             ptrs[batch] = base_bytes + static_cast<size_t>(cand) * row_bytes;
             if (++batch == kBatchSize) {
@@ -756,14 +761,23 @@ class Reranker {
      *
      * @param query     Raw query bytes (base encoding).
      * @param candidates Row indices into base_vectors; each is scored as base_vectors[c].
+     * @param k         Maximum number of top results to return.
+     * @param filter    Optional bitset filter restricting eligible candidate IDs.
      */
-    inline deglib::graph::ResultSet rerank(std::span<const std::byte> query, std::span<const uint32_t> candidates, uint32_t k) const {
+    inline deglib::graph::ResultSet rerank(
+        std::span<const std::byte> query, std::span<const uint32_t> candidates, uint32_t k, const Filter* filter = nullptr
+    ) const {
         deglib::graph::ResultSet result;
-        if (base_vectors_ == nullptr || query.empty() || candidates.empty() || k == 0) {
+        if (base_vectors_ == nullptr || query.empty() || candidates.empty() || k == 0 || (filter != nullptr && filter->empty())) {
             return result;
         }
         auto& scratch = flat_scratch_;
-        const size_t valid = score_all(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_);
+        size_t valid = 0;
+        if (filter == nullptr) [[likely]] {
+            valid = score_all<false>(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_);
+        } else {
+            valid = score_all<true>(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_, filter);
+        }
         const size_t top = std::min<size_t>(k, valid);
         if (top > 0) {
             auto begin = scratch.begin();
@@ -789,7 +803,8 @@ class Reranker {
         std::span<uint32_t> out_indices,
         std::span<float> out_distances = {},
         bool return_distances = false,
-        bool unsorted = false
+        bool unsorted = false,
+        const Filter* filter = nullptr
     ) const {
         if (out_indices.size() < k) {
             throw std::invalid_argument("rerank: out_indices span is smaller than k");
@@ -797,13 +812,18 @@ class Reranker {
         if (return_distances && out_distances.size() < k) {
             throw std::invalid_argument("rerank: return_distances is true but out_distances span is smaller than k");
         }
-        if (base_vectors_ == nullptr || query.empty() || candidates.empty() || k == 0) {
+        if (base_vectors_ == nullptr || query.empty() || candidates.empty() || k == 0 || (filter != nullptr && filter->empty())) {
             std::fill_n(out_indices.begin(), k, std::numeric_limits<uint32_t>::max());
             if (return_distances) std::fill_n(out_distances.begin(), k, std::numeric_limits<float>::max());
             return 0;
         }
         auto& scratch = flat_scratch_;
-        const size_t valid = score_all(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_);
+        size_t valid = 0;
+        if (filter == nullptr) [[likely]] {
+            valid = score_all<false>(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_);
+        } else {
+            valid = score_all<true>(scratch, space_, base(), row_bytes(), num_base_vectors_, query, candidates, po_, pl_, filter);
+        }
         return select_top_k(scratch, valid, k, out_indices, out_distances, return_distances, unsorted);
     }
 
@@ -819,7 +839,8 @@ class Reranker {
         std::span<float> out_distances = {},
         bool return_distances = false,
         bool unsorted = false,
-        size_t transform_offset = 0
+        size_t transform_offset = 0,
+        const Filter* filter = nullptr
     ) const {
         if (transform_offset < transformations_.size()) {
             const float* current = query.data();
@@ -832,7 +853,8 @@ class Reranker {
                     if (transform_buf1_.size() < out_bytes) transform_buf1_.resize(out_bytes);
                     trans->transform_query(in, std::span<std::byte>(transform_buf1_.data(), out_bytes));
                     return rerank(
-                        std::span<const std::byte>(transform_buf1_.data(), out_bytes), candidates, k, out_indices, out_distances, return_distances, unsorted
+                        std::span<const std::byte>(transform_buf1_.data(), out_bytes), candidates, k, out_indices, out_distances, return_distances,
+                        unsorted, filter
                     );
                 }
                 if (transform_buf2_.size() < out_bytes) transform_buf2_.resize(out_bytes);
@@ -842,14 +864,15 @@ class Reranker {
         }
 
         if (space_.metric().get_data_type() == deglib::distances::MetricDataType::FP32) {
-            return rerank(std::as_bytes(query), candidates, k, out_indices, out_distances, return_distances, unsorted);
+            return rerank(std::as_bytes(query), candidates, k, out_indices, out_distances, return_distances, unsorted, filter);
         }
         if (space_.metric().get_data_type() == deglib::distances::MetricDataType::FP16) {
             const size_t need_bytes = query.size() * sizeof(uint16_t);
             if (transform_buf1_.size() < need_bytes) transform_buf1_.resize(need_bytes);
             deglib::distances::fp16::floats_to_fp16(query.data(), reinterpret_cast<uint16_t*>(transform_buf1_.data()), query.size());
             return rerank(
-                std::span<const std::byte>(transform_buf1_.data(), need_bytes), candidates, k, out_indices, out_distances, return_distances, unsorted
+                std::span<const std::byte>(transform_buf1_.data(), need_bytes), candidates, k, out_indices, out_distances, return_distances, unsorted,
+                filter
             );
         }
         throw std::invalid_argument(
@@ -871,16 +894,17 @@ class Reranker {
         std::span<uint32_t> out_indices,
         std::span<float> out_distances = {},
         bool return_distances = false,
-        bool unsorted = false
+        bool unsorted = false,
+        const Filter* filter = nullptr
     ) const {
         const auto dt = space_.metric().get_data_type();
         if (dt == deglib::distances::MetricDataType::FP16) {
-            return rerank(std::as_bytes(query), candidates, k, out_indices, out_distances, return_distances, unsorted);
+            return rerank(std::as_bytes(query), candidates, k, out_indices, out_distances, return_distances, unsorted, filter);
         }
         if (dt == deglib::distances::MetricDataType::FP32) {
             fp16_query_buf_.resize(query.size());
             deglib::distances::fp16::fp16_to_floats(query.data(), fp16_query_buf_.data(), query.size());
-            return rerank_f32(std::span<const float>(fp16_query_buf_), candidates, k, out_indices, out_distances, return_distances, unsorted);
+            return rerank_f32(std::span<const float>(fp16_query_buf_), candidates, k, out_indices, out_distances, return_distances, unsorted, 0, filter);
         }
         throw std::invalid_argument(
             std::format(
@@ -901,12 +925,13 @@ class Reranker {
         std::span<uint32_t> out_indices,
         std::span<float> out_distances = {},
         bool return_distances = false,
-        bool unsorted = false
+        bool unsorted = false,
+        const Filter* filter = nullptr
     ) const {
         if constexpr (std::is_same_v<QueryT, float>) {
-            return rerank_f32(query, candidates, k, out_indices, out_distances, return_distances, unsorted);
+            return rerank_f32(query, candidates, k, out_indices, out_distances, return_distances, unsorted, 0, filter);
         } else if constexpr (std::is_same_v<QueryT, uint16_t>) {
-            return rerank_f16(query, candidates, k, out_indices, out_distances, return_distances, unsorted);
+            return rerank_f16(query, candidates, k, out_indices, out_distances, return_distances, unsorted, filter);
         } else {
             static_assert(sizeof(QueryT) == 0, "Unsupported QueryT: must be float or uint16_t");
         }
@@ -924,7 +949,8 @@ class Reranker {
         std::span<const uint32_t> candidates,
         size_t candidates_per_query,
         uint32_t k_top = 0,
-        size_t num_threads = 0
+        size_t num_threads = 0,
+        const Filter* filter = nullptr
     ) const {
         if (queries.data() == nullptr || candidates.data() == nullptr) {
             throw std::invalid_argument("rerank: queries and candidates must not be null");
@@ -935,30 +961,40 @@ class Reranker {
 
         const size_t stride = row_bytes();
         std::vector<deglib::graph::ResultSet> results(num_queries);
+        if (base_vectors_ == nullptr || num_queries == 0 || candidates_per_query == 0 || k_top == 0 || (filter != nullptr && filter->empty())) {
+            return results;
+        }
 
-        deglib::concurrent::parallel_batch_for(0, num_queries, num_threads, [&](size_t begin, size_t end, size_t) {
-            auto& scratch = flat_scratch_;
-            for (size_t i = begin; i < end; ++i) {
-                const auto q = queries.subspan(i * stride, stride);
-                const auto c = candidates.subspan(i * candidates_per_query, candidates_per_query);
-                auto& result = results[i];
-                if (c.empty() || k_top == 0) continue;
+        auto run_batch = [&]<bool UseFilter>() {
+            deglib::concurrent::parallel_batch_for(0, num_queries, num_threads, [&](size_t begin, size_t end, size_t) {
+                auto& scratch = flat_scratch_;
+                for (size_t i = begin; i < end; ++i) {
+                    const auto q = queries.subspan(i * stride, stride);
+                    const auto c = candidates.subspan(i * candidates_per_query, candidates_per_query);
+                    auto& result = results[i];
 
-                const size_t valid = score_all(scratch, space_, base(), stride, num_base_vectors_, q, c, po_, pl_);
-                const size_t top = std::min<size_t>(k_top, valid);
-                if (top > 0) {
-                    auto it_begin = scratch.begin();
-                    auto it_end = it_begin + static_cast<std::ptrdiff_t>(valid);
-                    if (top < valid) {
-                        std::partial_sort(it_begin, it_begin + static_cast<std::ptrdiff_t>(top), it_end);
-                    } else {
-                        std::sort(it_begin, it_end);
+                    const size_t valid = score_all<UseFilter>(scratch, space_, base(), stride, num_base_vectors_, q, c, po_, pl_, filter);
+                    const size_t top = std::min<size_t>(k_top, valid);
+                    if (top > 0) {
+                        auto it_begin = scratch.begin();
+                        auto it_end = it_begin + static_cast<std::ptrdiff_t>(valid);
+                        if (top < valid) {
+                            std::partial_sort(it_begin, it_begin + static_cast<std::ptrdiff_t>(top), it_end);
+                        } else {
+                            std::sort(it_begin, it_end);
+                        }
+                        result.reserve(top);
+                        for (size_t j = 0; j < top; ++j) result.emplace(scratch[j].getIdentifier(), scratch[j].getDistance());
                     }
-                    result.reserve(top);
-                    for (size_t j = 0; j < top; ++j) result.emplace(scratch[j].getIdentifier(), scratch[j].getDistance());
                 }
-            }
-        });
+            });
+        };
+
+        if (filter == nullptr) [[likely]] {
+            run_batch.template operator()<false>();
+        } else {
+            run_batch.template operator()<true>();
+        }
 
         return results;
     }
@@ -976,7 +1012,8 @@ class Reranker {
         std::span<float> out_distances,
         bool return_distances,
         bool unsorted,
-        size_t num_threads = 0
+        size_t num_threads = 0,
+        const Filter* filter = nullptr
     ) const {
         if (queries.data() == nullptr || candidates.data() == nullptr || out_indices.data() == nullptr) {
             throw std::invalid_argument("rerank: queries, candidates, and out_indices must not be null");
@@ -989,22 +1026,36 @@ class Reranker {
         }
 
         const size_t stride = row_bytes();
+        if (filter != nullptr && filter->empty()) {
+            const size_t total = num_queries * k_top;
+            std::fill_n(out_indices.begin(), total, std::numeric_limits<uint32_t>::max());
+            if (return_distances) std::fill_n(out_distances.begin(), total, std::numeric_limits<float>::max());
+            return;
+        }
 
-        deglib::concurrent::parallel_batch_for(0, num_queries, num_threads, [&](size_t begin, size_t end, size_t) {
-            std::vector<deglib::graph::ObjectDistance> scratch;
-            scratch.reserve(candidates_per_query);
+        auto run_batch = [&]<bool UseFilter>() {
+            deglib::concurrent::parallel_batch_for(0, num_queries, num_threads, [&](size_t begin, size_t end, size_t) {
+                std::vector<deglib::graph::ObjectDistance> scratch;
+                scratch.reserve(candidates_per_query);
 
-            for (size_t i = begin; i < end; ++i) {
-                const auto q = queries.subspan(i * stride, stride);
-                const auto c = candidates.subspan(i * candidates_per_query, candidates_per_query);
+                for (size_t i = begin; i < end; ++i) {
+                    const auto q = queries.subspan(i * stride, stride);
+                    const auto c = candidates.subspan(i * candidates_per_query, candidates_per_query);
 
-                const size_t valid = score_all(scratch, space_, base(), stride, num_base_vectors_, q, c, po_, pl_);
-                select_top_k(
-                    scratch, valid, k_top, out_indices.subspan(i * k_top, k_top),
-                    return_distances ? out_distances.subspan(i * k_top, k_top) : std::span<float>{}, return_distances, unsorted
-                );
-            }
-        });
+                    const size_t valid = score_all<UseFilter>(scratch, space_, base(), stride, num_base_vectors_, q, c, po_, pl_, filter);
+                    select_top_k(
+                        scratch, valid, k_top, out_indices.subspan(i * k_top, k_top),
+                        return_distances ? out_distances.subspan(i * k_top, k_top) : std::span<float>{}, return_distances, unsorted
+                    );
+                }
+            });
+        };
+
+        if (filter == nullptr) [[likely]] {
+            run_batch.template operator()<false>();
+        } else {
+            run_batch.template operator()<true>();
+        }
     }
 };
 

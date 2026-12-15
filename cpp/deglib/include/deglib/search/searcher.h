@@ -187,7 +187,7 @@ class Searcher {
      * @param  pad_missing                   If true, pad unfilled trailing slots up to `k` with `UINT32_MAX` / `NaN`.
      * @return Number of neighbors written to `out_indices` (at most `k`).
      */
-    template <typename QueryT>
+    template <typename QueryT, bool UseFilter = false>
     inline uint32_t execute_search_single(
         const QueryT* query,
         uint32_t k,
@@ -201,13 +201,14 @@ class Searcher {
         bool unsorted,
         uint32_t max_distance_computation_count,
         QueryWorkspace& ws,
-        bool pad_missing = false
+        bool pad_missing = false,
+        const Filter* filter = nullptr
     ) const {
         ws.graph_distance_count = 0;
         ws.graph_hop_count = 0;
         ws.rerank_distance_count = 0;
 
-        if (!graph_ || graph_->size() == 0 || k == 0 || query == nullptr || out_indices == nullptr) {
+        if (!graph_ || graph_->size() == 0 || k == 0 || query == nullptr || out_indices == nullptr || (UseFilter && filter->empty())) {
             if (pad_missing && out_indices != nullptr) {
                 for (uint32_t i = 0; i < k; ++i) {
                     out_indices[i] = std::numeric_limits<uint32_t>::max();
@@ -267,7 +268,10 @@ class Searcher {
         const auto query_span = std::span<const std::byte>(graph_query_ptr, graph_->getFeatureSpace().get_data_size());
 
         // Select entry point: query routing medoid or direct reference to static graph anchor (zero copy).
-        const auto& entry_vertices = entry_selector_.has_entries() ? [&]() -> const std::vector<uint32_t>& {
+        // When filtering triggers brute-force evaluation, skip medoid routing entirely.
+        const bool skip_routing =
+            UseFilter && (max_distance_computation_count == 0) && deglib::graph::InternalGraph::should_brute_force_filter(graph_->size(), *filter);
+        const auto& entry_vertices = (!skip_routing && entry_selector_.has_entries()) ? [&]() -> const std::vector<uint32_t>& {
             entry_selector_.top_entries(query_span, 2, ws.entry_buf);
             return ws.entry_buf;
         }()
@@ -276,10 +280,11 @@ class Searcher {
         const uint32_t num_candidates = reranker_ ? static_cast<uint32_t>(std::ceil(static_cast<float>(k) * std::max(1.0f, rerank_factor))) : k;
         const bool should_rerank = static_cast<bool>(reranker_) && (num_candidates > k);
 
+        const Filter* effective_filter = UseFilter ? filter : static_cast<const Filter*>(nullptr);
         if (use_ef) {
-            graph_->search_ef(ws, query_span, entry_vertices, num_candidates, ef, true, nullptr, max_distance_computation_count);
+            graph_->search_ef(ws, query_span, entry_vertices, num_candidates, ef, true, effective_filter, max_distance_computation_count);
         } else {
-            graph_->search(ws, query_span, entry_vertices, num_candidates, eps, nullptr, max_distance_computation_count);
+            graph_->search(ws, query_span, entry_vertices, num_candidates, eps, effective_filter, max_distance_computation_count);
         }
 
         const uint32_t found_cands = static_cast<uint32_t>(ws.result_count(num_candidates));
@@ -418,12 +423,22 @@ class Searcher {
         uint32_t max_distance_computation_count,
         uint64_t& out_graph_distance_count,
         uint64_t& out_rerank_distance_count,
-        uint64_t& out_graph_hop_count
+        uint64_t& out_graph_hop_count,
+        const Filter* filter = nullptr
     ) const {
         out_graph_distance_count = 0;
         out_rerank_distance_count = 0;
         out_graph_hop_count = 0;
         if (!graph_ || n_queries == 0 || k == 0 || queries == nullptr || out_indices == nullptr) return;
+
+        if (filter != nullptr && filter->empty()) {
+            const size_t total = n_queries * k;
+            std::fill_n(out_indices, total, std::numeric_limits<uint32_t>::max());
+            if (return_distances && out_distances != nullptr) {
+                std::fill_n(out_distances, total, std::numeric_limits<float>::quiet_NaN());
+            }
+            return;
+        }
 
         const uint32_t dim = input_dim();
         const bool use_ef = (eps_or_ef >= 1.0f);
@@ -441,32 +456,40 @@ class Searcher {
             counters_ptr = heap_counters.data();
         }
 
-        deglib::concurrent::parallel_batch_for(
-            0, n_queries, actual_threads,
-            [&](size_t begin, size_t end, size_t thread_id) {
-                thread_local QueryWorkspace ws;
-                uint64_t local_graph_dists = 0;
-                uint64_t local_rerank_dists = 0;
-                uint64_t local_hops = 0;
-                for (size_t q = begin; q < end; ++q) {
-                    const QueryT* q_ptr = queries + q * dim;
-                    uint32_t* idx_ptr = out_indices + q * k;
-                    float* dist_ptr = return_distances ? (out_distances + q * k) : nullptr;
-                    execute_search_single(
-                        q_ptr, k, eps, ef, use_ef, rerank_factor, idx_ptr, dist_ptr, return_distances, unsorted, max_distance_computation_count, ws,
-                        /*pad_missing=*/true
-                    );
-                    local_graph_dists += ws.graph_distance_count;
-                    local_rerank_dists += ws.rerank_distance_count;
-                    local_hops += ws.graph_hop_count;
-                }
-                auto& tc = counters_ptr[thread_id];
-                tc.graph_distance_count += local_graph_dists;
-                tc.rerank_distance_count += local_rerank_dists;
-                tc.graph_hop_count += local_hops;
-            },
-            16
-        );
+        auto run_batch = [&]<bool UseFilter>() {
+            deglib::concurrent::parallel_batch_for(
+                0, n_queries, actual_threads,
+                [&](size_t begin, size_t end, size_t thread_id) {
+                    thread_local QueryWorkspace ws;
+                    uint64_t local_graph_dists = 0;
+                    uint64_t local_rerank_dists = 0;
+                    uint64_t local_hops = 0;
+                    for (size_t q = begin; q < end; ++q) {
+                        const QueryT* q_ptr = queries + q * dim;
+                        uint32_t* idx_ptr = out_indices + q * k;
+                        float* dist_ptr = return_distances ? (out_distances + q * k) : nullptr;
+                        execute_search_single<QueryT, UseFilter>(
+                            q_ptr, k, eps, ef, use_ef, rerank_factor, idx_ptr, dist_ptr, return_distances, unsorted, max_distance_computation_count,
+                            ws, /*pad_missing=*/true, filter
+                        );
+                        local_graph_dists += ws.graph_distance_count;
+                        local_rerank_dists += ws.rerank_distance_count;
+                        local_hops += ws.graph_hop_count;
+                    }
+                    auto& tc = counters_ptr[thread_id];
+                    tc.graph_distance_count += local_graph_dists;
+                    tc.rerank_distance_count += local_rerank_dists;
+                    tc.graph_hop_count += local_hops;
+                },
+                16
+            );
+        };
+
+        if (filter == nullptr) [[likely]] {
+            run_batch.template operator()<false>();
+        } else {
+            run_batch.template operator()<true>();
+        }
 
         for (size_t t = 0; t < actual_threads; ++t) {
             out_graph_distance_count += counters_ptr[t].graph_distance_count;
@@ -505,7 +528,8 @@ class Searcher {
         float rerank_factor = 1.0f,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const {
         static_assert(std::is_same_v<T, float> || std::is_same_v<T, uint16_t>, "Unsupported query type: must be float or uint16_t");
         if (out_indices.size() < k) {
@@ -520,15 +544,22 @@ class Searcher {
         const float eps = use_ef ? 0.0f : eps_or_ef;
 
         thread_local QueryWorkspace ws;
-        return execute_search_single(
-            query.data(), k, eps, ef, use_ef, rerank_factor, out_indices.data(), d_ptr, return_distances, unsorted, max_distance_computation_count, ws
+        if (filter == nullptr) [[likely]] {
+            return execute_search_single<T, false>(
+                query.data(), k, eps, ef, use_ef, rerank_factor, out_indices.data(), d_ptr, return_distances, unsorted,
+                max_distance_computation_count, ws
+            );
+        }
+        return execute_search_single<T, true>(
+            query.data(), k, eps, ef, use_ef, rerank_factor, out_indices.data(), d_ptr, return_distances, unsorted,
+            max_distance_computation_count, ws, /*pad_missing=*/false, filter
         );
     }
 
     /**
      * @brief Searches a single query and returns a `SearchResults` holding indices, optional distances, and telemetry.
      *
-     * @copydetails search(std::span<const T>, uint32_t, std::span<uint32_t>, std::span<float>, float, float, bool, bool, uint32_t) const
+     * @copydetails search(std::span<const T>, uint32_t, std::span<uint32_t>, std::span<float>, float, float, bool, bool, uint32_t, const Filter*) const
      */
     template <typename T>
     SearchResults search(
@@ -538,7 +569,8 @@ class Searcher {
         float rerank_factor = 1.0f,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const {
         static_assert(std::is_same_v<T, float> || std::is_same_v<T, uint16_t>, "Unsupported query type: must be float or uint16_t");
         SearchResults res;
@@ -546,6 +578,9 @@ class Searcher {
         res.k = k;
         res.is_batch = false;
         res.with_distances = return_distances;
+        if (filter != nullptr && filter->empty()) {
+            return res;
+        }
         res.indices.resize(k);
         if (return_distances) res.distances.resize(k);
 
@@ -554,10 +589,18 @@ class Searcher {
         const float eps = use_ef ? 0.0f : eps_or_ef;
 
         thread_local QueryWorkspace ws;
-        const uint32_t count = execute_search_single(
-            query.data(), k, eps, ef, use_ef, rerank_factor, res.indices.data(), return_distances ? res.distances.data() : nullptr, return_distances, unsorted,
-            max_distance_computation_count, ws
-        );
+        uint32_t count = 0;
+        if (filter == nullptr) [[likely]] {
+            count = execute_search_single<T, false>(
+                query.data(), k, eps, ef, use_ef, rerank_factor, res.indices.data(), return_distances ? res.distances.data() : nullptr,
+                return_distances, unsorted, max_distance_computation_count, ws
+            );
+        } else {
+            count = execute_search_single<T, true>(
+                query.data(), k, eps, ef, use_ef, rerank_factor, res.indices.data(), return_distances ? res.distances.data() : nullptr,
+                return_distances, unsorted, max_distance_computation_count, ws, /*pad_missing=*/false, filter
+            );
+        }
         res.indices.resize(count);
         if (return_distances) res.distances.resize(count);
         res.graph_distance_count = ws.graph_distance_count;
@@ -581,6 +624,7 @@ class Searcher {
      * @param  return_distances              If true, writes distances to `out_distances`.
      * @param  unsorted                      If true, skips final ascending distance sort where supported.
      * @param  max_distance_computation_count Hard per-query limit on graph distance computations (`0` = unlimited).
+     * @param  filter                        Optional bitset filter restricting eligible external labels.
      * @throws std::invalid_argument         If `out_indices` or required `out_distances` is smaller than `n_queries * k`.
      */
     template <typename T>
@@ -595,7 +639,8 @@ class Searcher {
         size_t threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const {
         static_assert(std::is_same_v<T, float> || std::is_same_v<T, uint16_t>, "Unsupported query type: must be float or uint16_t");
         if (out_indices.size() < n_queries * k) {
@@ -609,14 +654,14 @@ class Searcher {
         uint64_t dummy_hops = 0;
         execute_search_batch<T>(
             queries.data(), n_queries, k, eps_or_ef, rerank_factor, out_indices.data(), return_distances ? out_distances.data() : nullptr, threads,
-            return_distances, unsorted, max_distance_computation_count, dummy_graph_dists, dummy_rerank_dists, dummy_hops
+            return_distances, unsorted, max_distance_computation_count, dummy_graph_dists, dummy_rerank_dists, dummy_hops, filter
         );
     }
 
     /**
      * @brief Searches a batch of queries in parallel and returns a `SearchResults` holding indices, optional distances, and telemetry.
      *
-     * @copydetails search_batch(std::span<const T>, size_t, uint32_t, std::span<uint32_t>, std::span<float>, float, float, size_t, bool, bool, uint32_t) const
+     * @copydetails search_batch(std::span<const T>, size_t, uint32_t, std::span<uint32_t>, std::span<float>, float, float, size_t, bool, bool, uint32_t, const Filter*) const
      */
     template <typename T>
     SearchResults search_batch(
@@ -628,7 +673,8 @@ class Searcher {
         size_t threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const Filter* filter = nullptr
     ) const {
         static_assert(std::is_same_v<T, float> || std::is_same_v<T, uint16_t>, "Unsupported query type: must be float or uint16_t");
         SearchResults result;
@@ -642,7 +688,8 @@ class Searcher {
         }
         execute_search_batch<T>(
             queries.data(), n_queries, k, eps_or_ef, rerank_factor, result.indices.data(), return_distances ? result.distances.data() : nullptr, threads,
-            return_distances, unsorted, max_distance_computation_count, result.graph_distance_count, result.rerank_distance_count, result.graph_hop_count
+            return_distances, unsorted, max_distance_computation_count, result.graph_distance_count, result.rerank_distance_count,
+            result.graph_hop_count, filter
         );
         return result;
     }

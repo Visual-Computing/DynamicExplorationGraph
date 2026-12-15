@@ -97,14 +97,15 @@ Filtered Search
    # Create sample data and build a graph
    data = np.random.randn(1000, 64).astype(np.float32)
    graph = deglib.build(data)
+   searcher = deglib.searcher(graph)
 
    # Restrict search results to a specific subset of labels
    valid_labels = np.array([0, 5, 12, 42, 99], dtype=np.int32)
-   search_filter = deglib.search.Filter(valid_labels)
+   search_filter = deglib.search.Filter(valid_labels, max_value=graph.size())
 
-   # Perform nearest-neighbor query with filter applied
+   # Perform nearest-neighbor query with filter applied (also supported on graph.search and rerank)
    query = np.random.randn(64).astype(np.float32)
-   res = graph.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter)
+   res = searcher.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter, return_distances=True)
    print("Filtered nearest neighbor indices:", res.indices)
    print("Distances:", res.distances)
 

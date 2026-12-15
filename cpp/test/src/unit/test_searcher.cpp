@@ -865,3 +865,208 @@ TEST(SearcherTest, RecallAndParetoValidationAndEmptyGraph) {
     const std::vector<RecallTable> mismatched = {t5, t8};
     EXPECT_THROW((void)tiny_searcher->to_pareto_line(std::span<const RecallTable>(mismatched)), std::invalid_argument);
 }
+
+TEST(SearcherTest, FilteredSearchModesAndRouting) {
+    using deglib::distances::Metric;
+    using deglib::search::Filter;
+
+    // Use >1000 vertices so high-selectivity filters traverse the graph and low-selectivity filters hit brute-force.
+    const uint32_t dim = 16;
+    const uint32_t count = 1200;
+    const auto data = make_searcher_clustered_data(count, dim, 12, 91);
+    auto graph = deglib::builder::build_from_data(std::span<const float>(data), dim, {}, 16, Metric::FP32_L2);
+    auto searcher = graph.to_searcher();
+    searcher.optimize(32, 3, 400, 1, /*use_routing=*/true);
+
+    // 1. Sparse filter (<10% selectivity -> brute force in both eps and ef)
+    std::vector<uint32_t> sparse_labels;
+    for (uint32_t i = 0; i < count; i += 20) sparse_labels.push_back(i);  // 60 valid labels (5%)
+    Filter sparse_filter(std::span<const uint32_t>(sparse_labels), count, count);
+
+    // 2. Dense filter (>50% selectivity -> graph traversal in both eps and ef)
+    std::vector<uint32_t> dense_labels;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i % 2 == 0) dense_labels.push_back(i);
+    }
+    Filter dense_filter(std::span<const uint32_t>(dense_labels), count, count);
+
+    // 3. Empty filter and <k valid labels
+    std::vector<uint32_t> empty_labels;
+    Filter empty_filter(std::span<const uint32_t>(empty_labels), count, count);
+    std::vector<uint32_t> tiny_labels = {7u, 42u, 105u};
+    Filter tiny_filter(std::span<const uint32_t>(tiny_labels), count, count);
+
+    const std::span<const float> q(data.data() + 20 * dim, dim);
+
+    for (const float param : {0.15f, 32.0f}) {
+        // Sparse filter single query (exact top-1 must be label 20 since q == data[20])
+        auto res_sparse = searcher.search(q, 5, param, 1.0f, /*return_distances=*/true, /*unsorted=*/false, 0, &sparse_filter);
+        ASSERT_EQ(res_sparse.size(), 5u);
+        EXPECT_EQ(res_sparse.indices[0], 20u);
+        EXPECT_NEAR(res_sparse.distances[0], 0.0f, 1e-5f);
+        for (uint32_t idx : res_sparse.indices) {
+            EXPECT_TRUE(sparse_filter.is_valid(idx));
+        }
+
+        // Dense filter single query
+        auto res_dense = searcher.search(q, 5, param, 1.0f, /*return_distances=*/true, /*unsorted=*/false, 0, &dense_filter);
+        ASSERT_EQ(res_dense.size(), 5u);
+        EXPECT_EQ(res_dense.indices[0], 20u);
+        for (uint32_t idx : res_dense.indices) {
+            EXPECT_TRUE(dense_filter.is_valid(idx));
+        }
+
+        // Empty filter single query -> 0 results, no padding
+        auto res_empty = searcher.search(q, 5, param, 1.0f, /*return_distances=*/true, /*unsorted=*/false, 0, &empty_filter);
+        EXPECT_EQ(res_empty.size(), 0u);
+        EXPECT_EQ(res_empty.distances.size(), 0u);
+
+        // < k valid labels single query -> exact count == 3
+        auto res_tiny = searcher.search(q, 5, param, 1.0f, /*return_distances=*/true, /*unsorted=*/false, 0, &tiny_filter);
+        ASSERT_EQ(res_tiny.size(), 3u);
+        for (uint32_t idx : res_tiny.indices) {
+            EXPECT_TRUE(tiny_filter.is_valid(idx));
+        }
+    }
+
+    // Span output overload
+    std::vector<uint32_t> span_idx(5);
+    std::vector<float> span_dist(5);
+    uint32_t found = searcher.search(q, 5, std::span<uint32_t>(span_idx), std::span<float>(span_dist), 0.15f, 1.0f, true, false, 0, &tiny_filter);
+    EXPECT_EQ(found, 3u);
+    for (uint32_t i = 0; i < found; ++i) {
+        EXPECT_TRUE(tiny_filter.is_valid(span_idx[i]));
+    }
+
+    // Batch search (1 thread & multi-thread) with padding on < k and empty filters
+    const size_t n_queries = 6;
+    std::span<const float> batch_q(data.data(), n_queries * dim);
+    for (size_t threads : {size_t{1}, size_t{2}}) {
+        for (const float param : {0.15f, 32.0f}) {
+            auto b_dense = searcher.search_batch(batch_q, n_queries, 5, param, 1.0f, threads, true, false, 0, &dense_filter);
+            ASSERT_EQ(b_dense.indices.size(), n_queries * 5);
+            for (uint32_t idx : b_dense.indices) {
+                EXPECT_TRUE(dense_filter.is_valid(idx));
+            }
+
+            auto b_tiny = searcher.search_batch(batch_q, n_queries, 5, param, 1.0f, threads, true, false, 0, &tiny_filter);
+            ASSERT_EQ(b_tiny.indices.size(), n_queries * 5);
+            for (size_t qi = 0; qi < n_queries; ++qi) {
+                for (size_t j = 0; j < 3; ++j) {
+                    EXPECT_TRUE(tiny_filter.is_valid(b_tiny.indices[qi * 5 + j]));
+                }
+                for (size_t j = 3; j < 5; ++j) {
+                    EXPECT_EQ(b_tiny.indices[qi * 5 + j], std::numeric_limits<uint32_t>::max());
+                    EXPECT_TRUE(std::isnan(b_tiny.distances[qi * 5 + j]));
+                }
+            }
+
+            auto b_empty = searcher.search_batch(batch_q, n_queries, 5, param, 1.0f, threads, true, false, 0, &empty_filter);
+            ASSERT_EQ(b_empty.indices.size(), n_queries * 5);
+            for (size_t i = 0; i < b_empty.indices.size(); ++i) {
+                EXPECT_EQ(b_empty.indices[i], std::numeric_limits<uint32_t>::max());
+                EXPECT_TRUE(std::isnan(b_empty.distances[i]));
+            }
+        }
+    }
+}
+
+TEST(SearcherTest, FilteredQuantizedWithRerankerAndNonSequentialLabels) {
+    using deglib::distances::Metric;
+    using deglib::search::Filter;
+
+    const uint32_t dim = 32;
+    const uint32_t count = 200;
+    const auto data = make_searcher_clustered_data(count, dim, 8, 101);
+
+    // Build with non-sequential labels (1000, 1002, ...) and delete one vertex to test label->internal mapping.
+    auto mut_graph = deglib::create_empty(count, 16, deglib::distances::FloatSpace(dim, Metric::FP32_L2));
+    std::mt19937 rng(7);
+    deglib::builder::EvenRegularGraphBuilder builder(
+        mut_graph, rng, deglib::builder::OptimizationTarget::LowLID, 32, 0.1f, 32, 0.1f, 3, 2
+    );
+    for (uint32_t i = 0; i < count; ++i) {
+        builder.addEntry(1000u + i * 2u, std::span<const float>(data.data() + i * dim, dim));
+    }
+    builder.removeEntry(1000u + 10u * 2u);
+    builder.build([](auto&) {});
+
+    auto ro_fp32 = mut_graph.to_readonly();
+    auto u8_xfrms = deglib::transformation::make_quantizer_pipeline(data, dim, Metric::Uint8_L2);
+    auto u8_graph = ro_fp32.with_transformations(u8_xfrms, deglib::distances::FloatSpace(dim, Metric::Uint8_L2));
+    auto reranker = std::make_shared<deglib::search::Reranker>(
+        deglib::search::Reranker::from_graph(ro_fp32.internal(), deglib::distances::FloatSpace(dim, Metric::FP16_L2))
+    );
+    auto searcher = u8_graph.to_searcher(reranker);
+
+    // Include both valid existing labels and a deleted label (1020) in the filter
+    std::vector<uint32_t> allowed = {1000u, 1010u, 1020u, 1030u, 1040u, 1050u, 1060u};
+    Filter flt(std::span<const uint32_t>(allowed), 2000u, 2001u);
+
+    const std::span<const float> q(data.data() + 15 * dim, dim);  // label 1030
+    auto res = searcher.search(q, 4, 32.0f, /*rerank_factor=*/2.0f, /*return_distances=*/true, false, 0, &flt);
+    ASSERT_EQ(res.size(), 4u);
+    EXPECT_EQ(res.indices[0], 1030u);
+    EXPECT_GT(res.rerank_distance_count, 0u);
+    for (uint32_t idx : res.indices) {
+        EXPECT_TRUE(flt.is_valid(idx));
+        EXPECT_NE(idx, 1020u);
+    }
+}
+
+TEST(SearcherTest, RerankerStandaloneFilter) {
+    using deglib::distances::Metric;
+    using deglib::search::Filter;
+    using deglib::search::Reranker;
+
+    const uint32_t dim = 8;
+    const uint32_t n = 10;
+    std::vector<float> base(n * dim, 0.0f);
+    for (uint32_t i = 0; i < n; ++i) {
+        base[i * dim] = static_cast<float>(i);
+    }
+    std::vector<float> query(dim, 0.0f);
+    std::vector<uint32_t> cands = {0, 1, 2, 3, 4, 5, 6, 7};
+    std::vector<int> allowed = {3, 5, 7};
+    Filter flt(std::span<const int>(allowed), n, n);
+    Filter empty_flt(std::span<const int>{}, n, n);
+
+    Reranker rr = Reranker::from_data(deglib::distances::FloatSpace(dim, Metric::FP32_L2), std::span<const float>(base));
+
+    // Typed rerank_f32 with filter (less than k valid)
+    std::vector<uint32_t> out_idx(5);
+    std::vector<float> out_dist(5);
+    uint32_t found = rr.rerank<float>(query, cands, 5, out_idx, out_dist, true, false, &flt);
+    EXPECT_EQ(found, 3u);
+    EXPECT_EQ(out_idx[0], 3u);
+    EXPECT_EQ(out_idx[1], 5u);
+    EXPECT_EQ(out_idx[2], 7u);
+    EXPECT_FLOAT_EQ(out_dist[0], 9.0f);
+    EXPECT_EQ(out_idx[3], std::numeric_limits<uint32_t>::max());
+
+    // ResultSet overload with filter
+    auto rs = rr.rerank(std::as_bytes(std::span<const float>(query)), cands, 2, &flt);
+    ASSERT_EQ(rs.size(), 2u);
+    rs.sort();
+    EXPECT_EQ(rs[0].getIdentifier(), 3u);
+    EXPECT_EQ(rs[1].getIdentifier(), 5u);
+
+    // Empty filter
+    EXPECT_EQ(rr.rerank<float>(query, cands, 5, out_idx, out_dist, true, false, &empty_flt), 0u);
+    EXPECT_EQ(out_idx[0], std::numeric_limits<uint32_t>::max());
+
+    // Batch span overload with filter
+    std::vector<float> queries(2 * dim, 0.0f);
+    queries[dim] = 6.0f;  // closest allowed in {3,5,7} is 5 (dist=1), then 7 (dist=1), then 3 (dist=9)
+    std::vector<uint32_t> batch_cands(2 * cands.size());
+    std::copy(cands.begin(), cands.end(), batch_cands.begin());
+    std::copy(cands.begin(), cands.end(), batch_cands.begin() + static_cast<std::ptrdiff_t>(cands.size()));
+    std::vector<uint32_t> b_idx(2 * 2);
+    std::vector<float> b_dist(2 * 2);
+    rr.rerank(std::as_bytes(std::span<const float>(queries)), 2, batch_cands, cands.size(), 2, b_idx, b_dist, true, false, 2, &flt);
+    EXPECT_EQ(b_idx[0], 3u);
+    EXPECT_EQ(b_idx[1], 5u);
+    EXPECT_TRUE(b_idx[2] == 5u || b_idx[2] == 7u);
+    EXPECT_TRUE(b_idx[3] == 5u || b_idx[3] == 7u);
+    EXPECT_NE(b_idx[2], b_idx[3]);
+}

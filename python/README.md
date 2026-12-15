@@ -168,14 +168,15 @@ builder.build()
 ```python
 from deglib.search import Filter, rerank
 
-# Search only within allowed external labels
+# Search only within allowed external labels (supports Searcher.search, graph.search, and rerank)
 allowed_ids = np.array([1, 5, 10, 42, 99], dtype=np.int32)
-search_filter = Filter(allowed_ids)
+search_filter = Filter(allowed_ids, max_value=graph.size())
 
-res = graph.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter)
+searcher = deglib.searcher(graph)
+res = searcher.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter, return_distances=True)
 indices, distances = res.indices, res.distances
 
-# Exact distance reranking across candidates
+# Exact distance reranking across candidates (also supports filter_labels=...)
 queries = np.random.random((10, dims)).astype(np.float32)
 candidates = np.random.randint(0, 1000, size=(10, 50), dtype=np.uint32)
 base_vectors = np.random.random((1000, dims)).astype(np.float32)

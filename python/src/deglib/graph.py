@@ -387,7 +387,7 @@ class DynamicExplorationGraph:
 
         if filter_labels is None:
             filter_obj = None
-        else:
+        elif (filter_obj := getattr(filter_labels, "filter_cpp", None)) is None:
             from deglib.search import Filter
 
             filter_obj = Filter.create_filter(filter_labels, self.size()).filter_cpp
@@ -437,7 +437,7 @@ class DynamicExplorationGraph:
         """
         if filter_labels is None:
             filter_obj = None
-        else:
+        elif (filter_obj := getattr(filter_labels, "filter_cpp", None)) is None:
             from deglib.search import Filter
 
             filter_obj = Filter.create_filter(filter_labels, self.size()).filter_cpp

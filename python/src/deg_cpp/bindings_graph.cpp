@@ -17,9 +17,9 @@ deglib::search::SearchResults execute_graph_search_single(
 ) {
     if (eps_or_ef >= 1.0f) {
         const uint32_t ef = static_cast<uint32_t>(std::lround(eps_or_ef));
-        return graph.search_ef(q_span, k, ef, /*include_entry=*/true, filter, max_distance_computation_count, return_distances, /*pad_missing=*/true);
+        return graph.search_ef(q_span, k, ef, /*include_entry=*/true, filter, max_distance_computation_count, return_distances, /*pad_missing=*/false);
     }
-    return graph.search(q_span, k, eps_or_ef, filter, max_distance_computation_count, return_distances, unsorted, /*pad_missing=*/true);
+    return graph.search(q_span, k, eps_or_ef, filter, max_distance_computation_count, return_distances, unsorted, /*pad_missing=*/false);
 }
 
 deglib::search::SearchResults graph_search_single_wrapper(

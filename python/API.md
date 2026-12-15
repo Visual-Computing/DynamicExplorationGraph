@@ -666,8 +666,8 @@ ProgressCallback(
 
 Returned by `DynamicExplorationGraph.search()`, `DynamicExplorationGraph.explore()`, and `Searcher.search()`. Holds C++ result memory exposed to Python as zero-copy NumPy views:
 
-- **`indices: np.ndarray`**: `uint32`, 1D `(found,)` / `(k,)` or 2D `(N, k)` for batches.
-- **`distances: np.ndarray | None`**: `float32`, same shape when `return_distances=True`, else `None`.
+- **`indices: np.ndarray`**: `uint32`, 1D `(found,)` (`found <= k`, exact count with no padding or extra copy) for single queries, or 2D `(N, k)` for batches (padded with `UINT32_MAX` when fewer than `k` matches exist).
+- **`distances: np.ndarray | None`**: `float32`, same shape when `return_distances=True` (batch missing slots padded with `NaN`), else `None`.
 - **`graph_distance_count: int`**: Total graph vertex distance evaluations performed.
 - **`rerank_distance_count: int`**: Total exact reranker distance evaluations performed (`0` unless `rerank_factor > 1.0` with a reranker).
 - **`graph_hop_count: int`**: Total graph vertex expansions (hops) performed.
@@ -715,6 +715,7 @@ searcher.search(
     return_distances: bool = False,
     unsorted: bool = False,
     max_distance_computation_count: int = 0,
+    filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
 ) -> SearchResults
 
 searcher.to_recall_table(
@@ -751,16 +752,20 @@ searcher.to_pareto_line(
 ) -> ParetoLine
 ```
 
-- **`search(...)`**: `eps_or_ef < 1.0` uses relative distance margin `eps`; `eps_or_ef >= 1.0` uses fixed beam size `ef`. Defaults `return_distances=False, unsorted=False`.
+- **`search(...)`**: `eps_or_ef < 1.0` uses relative distance margin `eps`; `eps_or_ef >= 1.0` uses fixed beam size `ef`. Optional `filter_labels` restricts results to matching external labels (`None` incurs zero runtime overhead; precomputed `Filter` instances are forwarded directly to C++). Defaults `return_distances=False, unsorted=False`.
 - **`to_recall_tables(...)`**: Calibrates `("ef", "eps") x rerank_factors` in a shared single pass (`rerank_factors` defaults to `[1.0, 1.25, 1.5, 2.0]` when a reranker is attached, else `[1.0]`).
 
 ### `Filter`
 
 ```python
 Filter(valid_labels: np.ndarray, max_value: int = -1, max_label_count: int = -1)
+Filter.create_filter(valid_labels: Filter | np.ndarray | Sequence[int], max_value: int = -1) -> Filter
 ```
 
-Bitset filter restricting graph search and exploration to a subset of external labels.
+Bitset filter restricting `DynamicExplorationGraph.search`/`explore`, `Searcher.search`, and `Reranker.rerank`/`deglib.search.rerank` to a subset of external labels.
+- **`max_value`**: Upper bound of bitset indices (`-1` infers `max(valid_labels)` or `0` when empty).
+- **`max_label_count`**: Denominator for `inclusion_rate` (`-1` defaults to `max_value + 1` when `max_value >= 0` or `valid_labels` is non-empty, else `0`).
+- **C++ handle (`filter.filter_cpp`)**: Exposes `len(filter.filter_cpp)`, `is_valid(label)`, and `inclusion_rate`.
 
 ### `RecallTable`
 
@@ -835,6 +840,7 @@ reranker.rerank(
     threads: int = 0,
     return_distances: bool = False,
     unsorted: bool = False,
+    filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
 ) -> np.ndarray | tuple[np.ndarray, np.ndarray]
 ```
 
@@ -850,6 +856,7 @@ deglib.search.rerank(
     threads: int = 0,
     return_distances: bool = False,
     unsorted: bool = False,
+    filter_labels: Filter | np.ndarray | Sequence[int] | None = None,
 ) -> np.ndarray | tuple[np.ndarray, np.ndarray]
 ```
 

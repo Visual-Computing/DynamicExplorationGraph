@@ -122,7 +122,8 @@ static nb::object reranker_rerank_py(
     size_t k_top = 0,
     size_t num_threads = 0,
     bool return_distances = false,
-    bool unsorted = false
+    bool unsorted = false,
+    const deglib::search::Filter* filter = nullptr
 ) {
     if (queries.ndim() != 2) {
         throw std::invalid_argument("queries must be a 2D array");
@@ -169,25 +170,30 @@ static nb::object reranker_rerank_py(
     if (use_f32_path) {
         const float* q_ptr = static_cast<const float*>(q_raw_ptr);
         nb::gil_scoped_release release;
-        deglib::concurrent::parallel_batch_for(
-            size_t{0}, n_queries, num_threads,
-            [&](size_t begin, size_t end, size_t) {
-                for (size_t q = begin; q < end; ++q) {
-                    reranker.rerank_f32(
-                        std::span<const float>(q_ptr + q * q_dim, q_dim), std::span<const uint32_t>(cand_ptr + q * evp_k, evp_k), static_cast<uint32_t>(k_top),
-                        std::span<uint32_t>(ind_ptr + q * k_top, k_top), return_distances ? std::span<float>(dist_ptr + q * k_top, k_top) : std::span<float>{},
-                        return_distances, unsorted
-                    );
-                }
-            },
-            64
-        );
+        if (filter != nullptr && filter->empty()) {
+            std::fill_n(ind_ptr, n_queries * k_top, std::numeric_limits<uint32_t>::max());
+            if (return_distances) std::fill_n(dist_ptr, n_queries * k_top, std::numeric_limits<float>::max());
+        } else {
+            deglib::concurrent::parallel_batch_for(
+                size_t{0}, n_queries, num_threads,
+                [&](size_t begin, size_t end, size_t) {
+                    for (size_t q = begin; q < end; ++q) {
+                        reranker.rerank_f32(
+                            std::span<const float>(q_ptr + q * q_dim, q_dim), std::span<const uint32_t>(cand_ptr + q * evp_k, evp_k),
+                            static_cast<uint32_t>(k_top), std::span<uint32_t>(ind_ptr + q * k_top, k_top),
+                            return_distances ? std::span<float>(dist_ptr + q * k_top, k_top) : std::span<float>{}, return_distances, unsorted, 0, filter
+                        );
+                    }
+                },
+                64
+            );
+        }
     } else {
         nb::gil_scoped_release release;
         reranker.rerank(
             std::span<const std::byte>(static_cast<const std::byte*>(q_raw_ptr), n_queries * req_bytes), n_queries,
             std::span<const uint32_t>(cand_ptr, n_queries * evp_k), evp_k, static_cast<uint32_t>(k_top), std::span<uint32_t>(ind_ptr, n_queries * k_top),
-            return_distances ? std::span<float>(dist_ptr, n_queries * k_top) : std::span<float>{}, return_distances, unsorted, num_threads
+            return_distances ? std::span<float>(dist_ptr, n_queries * k_top) : std::span<float>{}, return_distances, unsorted, num_threads, filter
         );
     }
 
@@ -230,7 +236,8 @@ class SearcherPy {
         size_t num_threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const deglib::search::Filter* filter = nullptr
     ) {
         const size_t ndim = query.ndim();
         const void* query_ptr = query.data();
@@ -246,12 +253,12 @@ class SearcherPy {
             if (is_f16) {
                 return searcher_->search<uint16_t>(
                     std::span<const uint16_t>(static_cast<const uint16_t*>(query_ptr), q_len), k, eps_or_ef, rerank_factor, return_distances, unsorted,
-                    max_distance_computation_count
+                    max_distance_computation_count, filter
                 );
             }
             return searcher_->search<float>(
                 std::span<const float>(static_cast<const float*>(query_ptr), q_len), k, eps_or_ef, rerank_factor, return_distances, unsorted,
-                max_distance_computation_count
+                max_distance_computation_count, filter
             );
         }
 
@@ -262,13 +269,13 @@ class SearcherPy {
             nb::gil_scoped_release release;
             if (is_f16) {
                 return searcher_->search_batch<uint16_t>(
-                    std::span<const uint16_t>(static_cast<const uint16_t*>(query_ptr), n_queries * q_cols), n_queries, k, eps_or_ef, rerank_factor, num_threads,
-                    return_distances, unsorted, max_distance_computation_count
+                    std::span<const uint16_t>(static_cast<const uint16_t*>(query_ptr), n_queries * q_cols), n_queries, k, eps_or_ef, rerank_factor,
+                    num_threads, return_distances, unsorted, max_distance_computation_count, filter
                 );
             }
             return searcher_->search_batch<float>(
                 std::span<const float>(static_cast<const float*>(query_ptr), n_queries * q_cols), n_queries, k, eps_or_ef, rerank_factor, num_threads,
-                return_distances, unsorted, max_distance_computation_count
+                return_distances, unsorted, max_distance_computation_count, filter
             );
         }
 
@@ -283,9 +290,10 @@ class SearcherPy {
         size_t num_threads = 1,
         bool return_distances = false,
         bool unsorted = false,
-        uint32_t max_distance_computation_count = 0
+        uint32_t max_distance_computation_count = 0,
+        const deglib::search::Filter* filter = nullptr
     ) {
-        return search(queries, k, eps_or_ef, rerank_factor, num_threads, return_distances, unsorted, max_distance_computation_count);
+        return search(queries, k, eps_or_ef, rerank_factor, num_threads, return_distances, unsorted, max_distance_computation_count, filter);
     }
 
     deglib::search::RecallTable to_recall_table(
@@ -340,7 +348,10 @@ class SearcherPy {
 namespace deglib_py {
 void bind_search(nb::module_& m) {
     nb::module_ search_module = m.def_submodule("search", "Search utilities including Filter and SearchResults");
-    nb::class_<deglib::search::Filter>(search_module, "Filter");
+    nb::class_<deglib::search::Filter>(search_module, "Filter")
+        .def("__len__", &deglib::search::Filter::size, "Number of unique valid labels in the filter.")
+        .def("is_valid", nb::overload_cast<int>(&deglib::search::Filter::is_valid, nb::const_), nb::arg("label"), "Check if a label is valid.")
+        .def_prop_ro("inclusion_rate", &deglib::search::Filter::get_inclusion_rate, "Ratio of valid labels to max_label_count.");
 
     static uint32_t s_empty_u32 = 0;
     static float s_empty_f32 = 0.0f;
@@ -493,7 +504,7 @@ void bind_search(nb::module_& m) {
         )
         .def(
             "rerank", &reranker_rerank_py, nb::arg("queries"), nb::arg("candidate_indices"), nb::arg("k_top") = 0, nb::arg("threads") = 0,
-            nb::arg("return_distances") = false, nb::arg("unsorted") = false
+            nb::arg("return_distances") = false, nb::arg("unsorted") = false, nb::arg("filter") = nullptr
         );
 
     nb::class_<SearcherPy>(search_module, "Searcher", "Search pipeline. Results are the graph's labels.")
@@ -506,6 +517,7 @@ void bind_search(nb::module_& m) {
         .def(
             "search", &SearcherPy::search, nb::arg("query"), nb::arg("k") = 10, nb::arg("eps_or_ef") = 0.1f, nb::arg("rerank_factor") = 1.0f,
             nb::arg("threads") = 1, nb::arg("return_distances") = false, nb::arg("unsorted") = false, nb::arg("max_distance_computation_count") = 0,
+            nb::arg("filter") = nullptr,
             "Search for nearest neighbors of a single query vector (1D) or batch of query vectors (2D).\n\n"
             "Args:\n"
             "    query: 1D query vector or 2D batch array.\n"
@@ -516,13 +528,15 @@ void bind_search(nb::module_& m) {
             "    threads: Number of worker threads for batch search (default: 1).\n"
             "    return_distances: If True, populates `.distances` on the returned SearchResults.\n"
             "    unsorted: If True, returns candidates in heap order instead of ascending distance.\n"
-            "    max_distance_computation_count: Optional hard budget of distance computations per query (0 = unlimited).\n\n"
+            "    max_distance_computation_count: Optional hard budget of distance computations per query (0 = unlimited).\n"
+            "    filter: Optional C++ Filter object restricting eligible external labels.\n\n"
             "Returns:\n"
             "    SearchResults: Object with zero-copy `.indices`, optional `.distances`, and telemetry counts."
         )
         .def(
             "search_batch", &SearcherPy::search_batch, nb::arg("queries"), nb::arg("k") = 10, nb::arg("eps_or_ef") = 0.1f, nb::arg("rerank_factor") = 1.0f,
             nb::arg("threads") = 1, nb::arg("return_distances") = false, nb::arg("unsorted") = false, nb::arg("max_distance_computation_count") = 0,
+            nb::arg("filter") = nullptr,
             "Search for nearest neighbors for a batch of query vectors.\n\n"
             "Args:\n"
             "    queries: 2D query array (shape N x Dim).\n"
@@ -533,7 +547,8 @@ void bind_search(nb::module_& m) {
             "    threads: Number of worker threads for parallel search.\n"
             "    return_distances: If True, populates `.distances` on the returned SearchResults.\n"
             "    unsorted: If True, returns candidates in heap order instead of ascending distance.\n"
-            "    max_distance_computation_count: Optional hard budget of distance computations per query (0 = unlimited).\n\n"
+            "    max_distance_computation_count: Optional hard budget of distance computations per query (0 = unlimited).\n"
+            "    filter: Optional C++ Filter object restricting eligible external labels.\n\n"
             "Returns:\n"
             "    SearchResults: Object with zero-copy `.indices`, optional `.distances`, and telemetry counts."
         )

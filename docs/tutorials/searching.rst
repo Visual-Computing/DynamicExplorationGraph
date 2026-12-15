@@ -71,7 +71,7 @@ The exploration behavior is controlled by the unified parameter ``eps_or_ef``:
 Filtering
 ---------
 
-Search can be constrained to a specific subset of valid vertex IDs using :class:`~deglib.search.Filter`:
+Search (on both :class:`~deglib.search.Searcher` and :class:`~deglib.graph.DynamicExplorationGraph`) and :func:`~deglib.search.rerank` can be constrained to a specific subset of valid vertex IDs using :class:`~deglib.search.Filter`:
 
 .. code-block:: python
 
@@ -79,10 +79,13 @@ Search can be constrained to a specific subset of valid vertex IDs using :class:
 
    # Only allow these specific external labels in search results
    allowed_ids = np.array([5, 12, 42, 108, 500], dtype=np.int32)
-   search_filter = Filter(allowed_ids)
+   search_filter = Filter(allowed_ids, max_value=graph.size())
 
-   res = graph.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter)
+   searcher = deglib.searcher(graph)
+   res = searcher.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter, return_distances=True)
    indices, distances = res.indices, res.distances
+
+Single queries return arrays sized to the exact number of matching neighbors found (``len <= k``), while 2D batch queries pad missing entries with ``UINT32_MAX`` / ``NaN``.
 
 ---
 
