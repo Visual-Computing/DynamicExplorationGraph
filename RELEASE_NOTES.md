@@ -1,5 +1,32 @@
 # Release Notes
 
+## deglib v0.3.4
+
+### Overview
+deglib v0.3.4 brings **filtered search** to `Searcher` and `Reranker` with **zero overhead on unfiltered queries**, makes **sparse bitset filtering significantly faster** across both `eps` and `ef` search modes, adds **graph vertex reordering (`reorder`)**, unifies **exact-length single-query results** across `DynamicExplorationGraph` and `Searcher`, and adds the **`examples/acorn` filtered ANNS** benchmark along with expanded `knng` and `sliding_window` examples.
+
+### 🚀 What's New & Improved
+* **Filtered Search in `Searcher` & `Reranker` (`filter_labels`):**
+  * `Searcher.search(..., filter_labels=...)`, `Reranker.rerank(..., filter_labels=...)`, and `deglib.search.rerank(..., filter_labels=...)` now support bitset `Filter` objects as well as 1D label arrays/sequences across `eps`, `ef`, and quantized + reranked pipelines.
+  * Unfiltered queries incur no additional overhead, and precomputed `Filter` instances are passed directly to C++ with minimal call overhead.
+* **Faster Sparse Filtering (`deglib.search.Filter`):**
+  * Faster bitset iteration and label validation speed up sparse filters (up to **7×–17×** faster iteration and up to **~3×** faster lookups at 50% selectivity).
+  * Low-selectivity filtered queries now use the same fast vectorized brute-force path in both `eps` and `ef` search modes, and empty filters return immediately without traversing the graph.
+* **Graph Vertex Reordering (`reorder`):**
+  * Added graph reordering support with automatic remapping of neighbor lists and entry vertices.
+* **New & Updated Benchmark Examples:**
+  * Added `examples/acorn` for filtered ANNS benchmarking (SIFT1M, Paper, LAION) using `deglib.searcher`, added additional datasets for `examples/sliding_window`, and added `gooaq`, `--gt`, and `--fp16` support to `examples/knng`.
+
+### ⚠️ Breaking Changes
+* **Exact Single-Query Result Length (`DynamicExplorationGraph.search`):**
+  * Single-query `graph.search(...)` calls now return only the actually found neighbors (`len <= k`, matching `Searcher.search`) instead of padding missing slots with `UINT32_MAX` / `NaN`. Batch queries (`2D`) continue to return padded `(N, k)` arrays.
+
+### 🛠️ Bug Fixes
+* Fixed `Filter` inclusion-rate calculation when `max_label_count` is omitted or `0`, and prevented invalid lookups when a filter contains labels not present in the graph.
+* Fixed a missing 4-way batch distance fast path during graph neighbor evaluation.
+
+---
+
 ## deglib v0.3.3
 
 ### Overview
