@@ -44,7 +44,9 @@ uv run main.py
 
 ## Command-Line Options
 
-- `--dataset`: Path to HDF5 dataset file or `"small"` / `"large"`.
+- `--dataset`: Path to HDF5 dataset file or `"small"` / `"large"` / `"gooaq"` (SISAP 2025 Task 2, 3M × 384).
+- `--gt`: Optional path to separate HDF5 ground-truth file.
+- `--fp16`: Cast loaded vectors to `float16` to reduce RAM usage (automatic for `"gooaq"`).
 - `--k-graph`: Graph degree per vertex 
 - `--k-ext`: Builder search size (extension) parameter 
 - `--max-dist`: Maximum distance calculation budget per query 

@@ -18,7 +18,7 @@ from pathlib import Path
 import deglib
 import matplotlib.pyplot as plt
 import numpy as np
-from dataset import ensure_large_dataset, ensure_small_dataset, load_hdf5_dataset
+from dataset import ensure_gooaq_dataset, ensure_large_dataset, ensure_small_dataset, load_hdf5_dataset
 from deglib.distances import Metric
 from deglib.optimization import prune_worst_edges
 from deglib.search import Reranker
@@ -189,7 +189,21 @@ def construct_knng(
 def main():
     parser = argparse.ArgumentParser(description="k-Nearest Neighbor Graph (k-NNG) Construction Example (SISAP Task 1)")
     parser.add_argument(
-        "--dataset", type=str, default="small", help="Path to HDF5 dataset file or 'small' (default: small dataset)"
+        "--dataset",
+        type=str,
+        default="small",
+        help="Path to HDF5 dataset file or 'small', 'large', 'gooaq' (default: small)",
+    )
+    parser.add_argument(
+        "--gt",
+        type=str,
+        default=None,
+        help="Optional path to separate HDF5 ground-truth file (e.g. allknn-benchmark-dev-gooaq.h5)",
+    )
+    parser.add_argument(
+        "--fp16",
+        action="store_true",
+        help="Cast loaded vectors to float16 to reduce RAM usage (enabled automatically for 'gooaq')",
     )
     parser.add_argument(
         "--k-graph", type=int, default=None, help="Graph degree per vertex (default: 16 small, 26 large)"
@@ -210,15 +224,22 @@ def main():
 
     args = parser.parse_args()
 
+    gt_path: Path | None = Path(args.gt) if args.gt else None
+    use_fp16 = args.fp16
+
     if args.dataset in (None, "small", "small_dataset"):
         dataset_path = ensure_small_dataset()
     elif args.dataset in ("large", "large_dataset", "wikipedia"):
         dataset_path = ensure_large_dataset()
+    elif args.dataset == "gooaq":
+        dataset_path, auto_gt_path = ensure_gooaq_dataset()
+        gt_path = gt_path or auto_gt_path
+        use_fp16 = True
     else:
         dataset_path = Path(args.dataset)
 
     print(f"Loading dataset from {dataset_path}...")
-    train_data, gt_data = load_hdf5_dataset(dataset_path)
+    train_data, gt_data = load_hdf5_dataset(dataset_path, gt_path=gt_path, as_float16=use_fp16)
 
     stats = construct_knng(
         train_data,

@@ -1,10 +1,9 @@
 """
-dataset_utils.py — Helper utilities for downloading and loading SISAP 2026 Task 1 datasets (HDF5 format).
+dataset.py — Helper utilities for downloading and loading SISAP Task datasets (HDF5 format).
 """
 
 from __future__ import annotations
 
-import os
 import sys
 import urllib.request
 from pathlib import Path
@@ -13,105 +12,94 @@ import h5py
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "deg_datasets"
 
-HF_REPO_ID = "SISAP-Challenges/SISAP2026"
+HF_2026_REPO_ID = "SISAP-Challenges/SISAP2026"
 HF_SMALL_FILE = "wikipedia-small/benchmark-dev-wikipedia-bge-m3-small.h5"
-HF_SMALL_URL = f"https://huggingface.co/datasets/{HF_REPO_ID}/resolve/main/{HF_SMALL_FILE}"
 HF_LARGE_FILE = "wikipedia/benchmark-dev-wikipedia-bge-m3.h5"
-HF_LARGE_URL = f"https://huggingface.co/datasets/{HF_REPO_ID}/resolve/main/{HF_LARGE_FILE}"
+
+HF_2025_REPO_ID = "SISAP-Challenges/SISAP2025"
+HF_GOOAQ_FILE = "benchmark-dev-gooaq.h5"
+HF_GOOAQ_GT_FILE = "allknn-benchmark-dev-gooaq.h5"
+
+
+def _ensure_hf_dataset(repo_id: str, hf_filename: str, cache_dir: Path | None = None) -> Path:
+    """
+    Ensures a dataset file from Hugging Face Hub exists in the local cache directory.
+    Uses huggingface_hub native caching with direct HTTP download fallback.
+    """
+    try:
+        from huggingface_hub import hf_hub_download
+
+        downloaded = hf_hub_download(
+            repo_id=repo_id,
+            filename=hf_filename,
+            repo_type="dataset",
+        )
+        path = Path(downloaded)
+        if path.is_file() and path.stat().st_size > 0:
+            print(f"Using cached dataset: {path}")
+            return path
+    except Exception as err:
+        print(f"huggingface_hub check ({err}), trying fallback location...")
+
+    if cache_dir is None:
+        cache_dir = DEFAULT_CACHE_DIR
+    target_path = cache_dir / hf_filename
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if target_path.is_file() and target_path.stat().st_size > 0:
+        print(f"Using cached dataset: {target_path}")
+        return target_path
+
+    url = f"https://huggingface.co/datasets/{repo_id}/resolve/main/{hf_filename}"
+    print(f"Downloading dataset from {url} to {target_path}...")
+
+    def _progress(count, block_size, total_size):
+        percent = int(count * block_size * 100 / max(total_size, 1))
+        sys.stdout.write(
+            f"\rDownloading dataset... {percent}% ({count * block_size / 1024 / 1024:.1f} MB / {total_size / 1024 / 1024:.1f} MB)"
+        )
+        sys.stdout.flush()
+
+    urllib.request.urlretrieve(url, target_path, _progress)
+    print("\nDownload complete.")
+    return target_path
 
 
 def ensure_small_dataset(cache_dir: Path | None = None) -> Path:
-    """
-    Ensures that benchmark-dev-wikipedia-bge-m3-small.h5 exists in local cache directory.
-    Uses Hugging Face Hub native caching to avoid duplicate file downloads or copy errors.
-    """
-    # 1. Try HuggingFace Hub native download/cache
-    try:
-        from huggingface_hub import hf_hub_download
-
-        downloaded = hf_hub_download(
-            repo_id=HF_REPO_ID,
-            filename=HF_SMALL_FILE,
-            repo_type="dataset",
-        )
-        path = Path(downloaded)
-        if path.is_file() and path.stat().st_size > 0:
-            print(f"Using cached dataset: {path}")
-            return path
-    except Exception as err:
-        print(f"huggingface_hub check ({err}), trying fallback location...")
-
-    # 2. Check custom cache directory / direct HTTP download fallback
-    if cache_dir is None:
-        cache_dir = DEFAULT_CACHE_DIR
-    target_path = cache_dir / "wikipedia-small" / "benchmark-dev-wikipedia-bge-m3-small.h5"
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-
-    if target_path.is_file() and target_path.stat().st_size > 0:
-        print(f"Using cached dataset: {target_path}")
-        return target_path
-
-    # Fallback to direct HTTP download with progress reporter
-    print(f"Downloading small dataset from {HF_SMALL_URL} to {target_path}...")
-
-    def _progress(count, block_size, total_size):
-        percent = int(count * block_size * 100 / max(total_size, 1))
-        sys.stdout.write(
-            f"\rDownloading dataset... {percent}% ({count * block_size / 1024 / 1024:.1f} MB / {total_size / 1024 / 1024:.1f} MB)"
-        )
-        sys.stdout.flush()
-
-    urllib.request.urlretrieve(HF_SMALL_URL, target_path, _progress)
-    print("\nDownload complete.")
-    return target_path
+    """Ensures that benchmark-dev-wikipedia-bge-m3-small.h5 exists locally."""
+    return _ensure_hf_dataset(HF_2026_REPO_ID, HF_SMALL_FILE, cache_dir)
 
 
 def ensure_large_dataset(cache_dir: Path | None = None) -> Path:
+    """Ensures that benchmark-dev-wikipedia-bge-m3.h5 (6.35M vectors) exists locally."""
+    return _ensure_hf_dataset(HF_2026_REPO_ID, HF_LARGE_FILE, cache_dir)
+
+
+def ensure_gooaq_dataset(cache_dir: Path | None = None) -> tuple[Path, Path]:
+    """Ensures that SISAP 2025 Task 2 GOOAQ vectors and all-kNN ground truth exist locally."""
+    data_path = _ensure_hf_dataset(HF_2025_REPO_ID, HF_GOOAQ_FILE, cache_dir)
+    gt_path = _ensure_hf_dataset(HF_2025_REPO_ID, HF_GOOAQ_GT_FILE, cache_dir)
+    return data_path, gt_path
+
+
+def _read_knns_from_h5(h5_file: h5py.File) -> np.ndarray | None:
+    """Reads all-kNN ground-truth indices from an open HDF5 file if present."""
+    if "allknn/knns" in h5_file:
+        return h5_file["allknn/knns"][:]
+    if "knns" in h5_file:
+        return h5_file["knns"][:]
+    return None
+
+
+def load_hdf5_dataset(
+    file_path: str | Path,
+    gt_path: str | Path | None = None,
+    max_vecs: int | None = None,
+    as_float16: bool = False,
+) -> tuple[np.ndarray, np.ndarray | None]:
     """
-    Ensures that benchmark-dev-wikipedia-bge-m3.h5 (large dataset, 6.35M vectors) exists in local cache directory.
-    Uses Hugging Face Hub native caching to avoid duplicate file downloads.
-    """
-    try:
-        from huggingface_hub import hf_hub_download
-
-        downloaded = hf_hub_download(
-            repo_id=HF_REPO_ID,
-            filename=HF_LARGE_FILE,
-            repo_type="dataset",
-        )
-        path = Path(downloaded)
-        if path.is_file() and path.stat().st_size > 0:
-            print(f"Using cached dataset: {path}")
-            return path
-    except Exception as err:
-        print(f"huggingface_hub check ({err}), trying fallback location...")
-
-    if cache_dir is None:
-        cache_dir = DEFAULT_CACHE_DIR
-    target_path = cache_dir / "wikipedia" / "benchmark-dev-wikipedia-bge-m3.h5"
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-
-    if target_path.is_file() and target_path.stat().st_size > 0:
-        print(f"Using cached dataset: {target_path}")
-        return target_path
-
-    print(f"Downloading large dataset from {HF_LARGE_URL} to {target_path}...")
-
-    def _progress(count, block_size, total_size):
-        percent = int(count * block_size * 100 / max(total_size, 1))
-        sys.stdout.write(
-            f"\rDownloading dataset... {percent}% ({count * block_size / 1024 / 1024:.1f} MB / {total_size / 1024 / 1024:.1f} MB)"
-        )
-        sys.stdout.flush()
-
-    urllib.request.urlretrieve(HF_LARGE_URL, target_path, _progress)
-    print("\nDownload complete.")
-    return target_path
-
-
-def load_hdf5_dataset(file_path: str | Path, max_vecs: int | None = None) -> tuple[np.ndarray, np.ndarray | None]:
-    """
-    Loads dataset vectors and optional ground-truth knns from a SISAP HDF5 dataset file.
+    Loads dataset vectors and optional ground-truth knns from SISAP HDF5 file(s).
+    Supports both (N, D) and transposed (D, N) layouts, as well as separate ground-truth files.
     If max_vecs is specified, ground truth is re-computed for the sub-dataset.
     """
     path = Path(file_path)
@@ -123,24 +111,35 @@ def load_hdf5_dataset(file_path: str | Path, max_vecs: int | None = None) -> tup
             raise KeyError(f"Expected dataset key 'train' not found in {path}. Keys found: {list(f.keys())}")
 
         dataset = f["train"]
-        if max_vecs is not None and max_vecs < dataset.shape[0]:
-            train_data = dataset[:max_vecs]
-            is_subset = True
+        # Some SISAP HDF5 files store vectors as (dims, n_vecs) instead of (n_vecs, dims)
+        is_transposed = dataset.ndim == 2 and dataset.shape[0] < dataset.shape[1] and dataset.shape[0] <= 4096
+        n_total = dataset.shape[1] if is_transposed else dataset.shape[0]
+
+        is_subset = max_vecs is not None and max_vecs < n_total
+        if is_subset:
+            train_data = dataset[:, :max_vecs].T if is_transposed else dataset[:max_vecs]
         else:
-            train_data = dataset[:]
-            is_subset = False
+            train_data = dataset[:].T if is_transposed else dataset[:]
+
+        if as_float16 and train_data.dtype != np.float16:
+            train_data = train_data.astype(np.float16)
+        train_data = np.ascontiguousarray(train_data)
 
         gt_data = None
         if not is_subset:
-            if "allknn/knns" in f:
-                gt_ds = f["allknn/knns"]
-                gt_data = gt_ds[:]
-            elif "knns" in f:
-                gt_ds = f["knns"]
-                gt_data = gt_ds[:]
+            if gt_path is not None:
+                gt_file = Path(gt_path)
+                if not gt_file.is_file():
+                    raise FileNotFoundError(f"Ground-truth file not found: {gt_file}")
+                with h5py.File(gt_file, "r") as gf:
+                    gt_data = _read_knns_from_h5(gf)
+            else:
+                gt_data = _read_knns_from_h5(f)
 
-            # Handle 1-based indexing in ground truth if present
             if gt_data is not None and gt_data.size > 0:
+                if gt_data.ndim == 2 and gt_data.shape[0] < gt_data.shape[1] and gt_data.shape[1] == train_data.shape[0]:
+                    gt_data = np.ascontiguousarray(gt_data.T)
+                # Handle 1-based indexing in ground truth if present
                 if np.min(gt_data) == 1 and np.max(gt_data) >= train_data.shape[0]:
                     gt_data = gt_data - 1
         else:
