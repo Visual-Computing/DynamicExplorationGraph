@@ -1,0 +1,26 @@
+benchmark:
+  top_k: 10
+  gamma: 12
+
+algorithms:
+  - name: deg-filtered
+    constructor: DEGFiltered
+    disabled: false
+    run_groups:
+      base:
+        args:
+          k: [30]
+          opt_target: ['LowLID']
+        query_args:
+          eps_or_ef: [10, 20, 30, 40, 60, 80, 110, 160, 210, 260, 310, 410, 510, 610, 710, 800]
+
+  - name: deg-postfilter
+    constructor: DEGPostfilter
+    disabled: false
+    run_groups:
+      base:
+        args:
+          k: [30]
+          opt_target: ['LowLID']
+        query_args:
+          eps_or_ef: [10, 20, 30, 40, 60, 80, 110, 160, 210, 260, 310, 410, 510, 610, 710, 800]
