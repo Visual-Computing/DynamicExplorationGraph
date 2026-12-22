@@ -1,6 +1,6 @@
 # deglib: Dynamic Exploration Graph for Python
 
-Approximate nearest neighbor search (ANNS), dynamic index updates, and exploratory graph search — backed by C++20 with AVX2/AVX-512 SIMD kernels via `nanobind`.
+Approximate nearest neighbor search (ANNS), dynamic index updates, and exploratory graph search — backed by C++20 with AVX2/AVX-512 SIMD acceleration.
 
 ---
 
