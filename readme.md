@@ -15,11 +15,14 @@ Approximate nearest neighbor and exploratory graph search library with dynamic u
 
 ---
 
-- **C++20 & Python**: Header-only C++20 with no runtime dependencies, plus a native Python package
-- **Dynamic index updates**: Insert and delete vectors incrementally without rebuilding the index
-- **Multi-threaded & SIMD-accelerated**: Parallel batch construction and queries using AVX2, AVX-512, and VNNI with automatic runtime dispatch
-- **Built-in compression & reranking**: Euclidean (L2), Cosine, Inner Product (MIPS), and L1 distances with automatic 16/8/4/2-bit quantization and two-stage reranking
-- **Exploratory graph search**: Query with unseen vectors, filter by allowed IDs, or navigate neighborhoods starting from existing items
+- **Header-only C++20** with zero runtime dependencies
+- **Native Python package** (`pip install deglib`)
+- **Dynamic updates**: Add and remove vectors without rebuilding
+- **Multi-threaded**: Parallel batch builds and batch search
+- **SIMD-accelerated**: AVX2, AVX-512, and VNNI with runtime dispatch
+- **Vector compression**: 16-, 8-, 4-, and 2-bit quantization with two-stage reranking
+- **Metrics**: Euclidean (L2), Cosine, Inner Product (MIPS), and L1
+- **Filtered & exploratory search**: Label filtering, neighborhood exploration, and path search
 
 ---
 
