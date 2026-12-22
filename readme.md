@@ -1,6 +1,6 @@
 <h1 align="center">Dynamic Exploration Graph (DEG)</h1>
 <div align="center">
-Approximate nearest neighbor and exploratory graph search library with dynamic updates and built-in vector compression (<a href="https://doi.org/10.1007/978-981-96-2054-8_25">MMM '25</a>, <a href="https://doi.org/10.1145/3652583.3658117">ICMR '24</a>).
+Approximate nearest neighbor and exploratory graph search library with dynamic updates and quantization (<a href="https://doi.org/10.1007/978-981-96-2054-8_25">MMM '25</a>, <a href="https://doi.org/10.1145/3652583.3658117">ICMR '24</a>).
 </div>
 <br/>
 
@@ -20,7 +20,7 @@ Approximate nearest neighbor and exploratory graph search library with dynamic u
 - **Dynamic updates**: Add and remove vectors without rebuilding
 - **Multi-threaded**: Parallel batch builds and batch search
 - **SIMD-accelerated**: AVX2, AVX-512, and VNNI with runtime dispatch
-- **Vector compression**: 16-, 8-, 4-, and 2-bit quantization with two-stage reranking
+- **Quantization**: 16-, 8-, 4-, and 2-bit vectors with optional two-stage reranking
 - **Metrics**: Euclidean (L2), Cosine, Inner Product (MIPS), and L1
 - **Filtered & exploratory search**: Label filtering, neighborhood exploration, and path search
 
