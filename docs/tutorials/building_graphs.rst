@@ -6,7 +6,7 @@ This guide explains how to construct, optimize, save, and load Exploration Graph
 Graph Types
 -----------
 
-All search graphs in `deglib` are instances of :class:`~deglib.graph.DynamicExplorationGraph`. The underlying representation determines whether the graph can be modified, how memory is allocated, and how efficiently queries are executed.
+All search graphs in ``deglib`` are instances of :class:`~deglib.graph.DynamicExplorationGraph`. The underlying representation determines whether the graph can be modified, how memory is allocated, and how efficiently queries are executed.
 
 .. list-table::
    :header-rows: 1
@@ -51,9 +51,6 @@ Before building a graph, choose a distance metric compatible with your feature v
    * - ``Metric.FP16_InnerProduct``
      - ``np.uint16``
      - Inner product distance for 16-bit half-precision floating point vectors.
-   * - ``Metric.Int8_L2``
-     - ``np.int8``
-     - Euclidean (L2) distance for 8-bit signed integer vectors.
    * - ``Metric.Int8_InnerProduct``
      - ``np.int8``
      - Inner product distance for 8-bit signed integer vectors.
@@ -63,22 +60,25 @@ Before building a graph, choose a distance metric compatible with your feature v
    * - ``Metric.Uint8_InnerProduct``
      - ``np.uint8``
      - Inner product distance for 8-bit unsigned integer vectors.
+   * - ``Metric.Uint8_L1``
+     - ``np.uint8``
+     - Manhattan (L1) distance for 8-bit unsigned integer vectors.
    * - ``Metric.Uint4_L2``
      - ``np.uint8``
      - Euclidean (L2) distance for 4-bit unsigned integer vectors (packed 2 per uint8).
    * - ``Metric.Uint4_InnerProduct``
      - ``np.uint8``
      - Inner product distance for 4-bit unsigned integer vectors (packed 2 per uint8).
-   * - ``Metric.Int4_L2``
+   * - ``Metric.Uint4_L1``
      - ``np.uint8``
-     - Euclidean (L2) distance for 4-bit signed integer vectors (packed 2 per uint8).
+     - Manhattan (L1) distance for 4-bit unsigned integer vectors (packed 2 per uint8).
    * - ``Metric.Int4_InnerProduct``
      - ``np.uint8``
      - Inner product distance for 4-bit signed integer vectors (packed 2 per uint8).
-   * - ``Metric.UInt7_L2``
+   * - ``Metric.Uint7_L2``
      - ``np.int8``
      - Euclidean (L2) distance for 7-bit unsigned integer codes in [0, 127].
-   * - ``Metric.UInt7_InnerProduct``
+   * - ``Metric.Uint7_InnerProduct``
      - ``np.int8``
      - Inner product distance for 7-bit unsigned integer codes in [0, 127].
    * - ``Metric.EVP_InnerProduct``
@@ -100,7 +100,10 @@ The :class:`~deglib.builder.OptimizationTarget` defines how new vertices are con
    * - Target
      - Multi-Threading
      - Best Used For
-   * - ``OptimizationTarget.LowLID`` (Default)
+   * - ``OptimizationTarget.Auto`` (Default in ``deglib.build``)
+     - Automatic
+     - Predicts ``LowLID`` vs. ``StreamingData`` from dataset geometry before building.
+   * - ``OptimizationTarget.LowLID`` (Default in ``GraphBuilder``)
      - Yes (Multi-Threaded)
      - **Recommended for almost all standard datasets** (LID :math:`\le` 15). 
    * - ``OptimizationTarget.HighLID``
@@ -113,6 +116,7 @@ The :class:`~deglib.builder.OptimizationTarget` defines how new vertices are con
 .. tip::
 
    **Rule of thumb:**
+
    - Use **``LowLID``** (or **``HighLID``** for datasets with LID > 15) to get full multi-threaded indexing speed.
    - Use **``StreamingData``** if you are unsure about the data characteristics or want a distribution-agnostic fallback. All three targets support dynamic additions and deletions.
 
@@ -170,7 +174,7 @@ Controls 2-hop edge swapping attempts (executed during vertex deletion repair in
 
    - **LowLID vs. HighLID**: Both run multi-threaded in parallel batches. ``LowLID`` computes distortion :math:`(d_1 + d_2) - d_{\text{removed}}` to pick the edge whose replacement minimizes metric stretch, while ``HighLID`` picks the neighbor's worst edge.
    - **StreamingData**: Processes additions sequentially one by one, avoiding thread synchronizations when additions and deletions are interleaved.
-   - **Improvement during Batch Build**: For initial batch construction, keeping ``improve_tries = 0`` is recommended as ``extendGraphKnownLID`` already places edges near-optimally. In dynamic streaming scenarios, setting ``improve_tries > 0`` allows background self-healing of the graph topology.
+   - **Improvement during Batch Build**: For initial batch construction, keeping ``improve_tries = 0`` is recommended as parallel insertion already places edges near-optimally. In dynamic streaming scenarios, setting ``improve_tries > 0`` allows background self-healing of the graph topology.
 
 
 
@@ -188,7 +192,7 @@ To build an index from a 2D NumPy array in a single call:
 
    data = np.random.randn(10_000, 128).astype(np.float32)
 
-   # Build graph using all available CPU threads (LowLID default)
+   # Build graph using all available CPU threads (Auto target default)
    graph = deglib.build(
        data,
        edges_per_vertex=30,      # Number of edges per vertex

@@ -53,7 +53,7 @@ query = np.random.randn(128).astype(np.float32)
 # 1. Build search index directly from data
 graph = deglib.build(data, metric="l2")
 
-# 2. Search top-10 nearest neighbors (eps_or_ef: < 1.0 = relative eps, >= 1.0 = ef beam width)
+# 2. Search top-10 nearest neighbors (eps_or_ef: < 1.0 = eps, >= 1.0 = ef)
 res = graph.search(query, k=10, eps_or_ef=0.1)
 
 # Or multi-threaded batch search across multiple queries:
@@ -124,7 +124,7 @@ For full C++ build instructions, CMake presets, and architecture details, refer 
 DynamicExplorationGraph/
 ├── cpp/          # High-performance C++20 Header-Only library, CMake Presets, Tests & Benchmarks
 ├── python/       # Python Bindings (deglib), Pytest Suite & Wheel Build Configuration
-├── examples/     # Ready-to-run Python examples (graph_2d, knng, mips, static_data, vibe, dynamic_data, sliding_window)
+├── examples/     # Ready-to-run Python examples (acorn, candor, graph_2d, knng, mips, static_data, vibe, dynamic_data, sliding_window)
 ├── java/         # Java implementation & Benchmarks
 └── docs/         # Sphinx / ReadTheDocs Documentation
 ```

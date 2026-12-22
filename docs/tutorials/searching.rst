@@ -6,7 +6,7 @@ This guide covers approximate nearest neighbor search, search parameters, label 
 Vector Search (k-NN)
 --------------------
 
-Querying the graph finds the `k` closest feature vectors to an unindexed query vector using :meth:`~deglib.graph.DynamicExplorationGraph.search`:
+Querying the graph finds the ``k`` closest feature vectors to an unindexed query vector using :meth:`~deglib.graph.DynamicExplorationGraph.search`:
 
 .. code-block:: python
 
@@ -17,7 +17,7 @@ Querying the graph finds the `k` closest feature vectors to an unindexed query v
    dim = 128
    query = np.random.randn(dim).astype(np.float32)
 
-   # Single query search using relative margin (eps_or_ef < 1.0)
+   # Single query (eps mode: eps_or_ef < 1.0)
    res = graph.search(query, k=10, eps_or_ef=0.1)
 
    print("Top-10 nearest neighbor IDs:", res.indices)
@@ -42,28 +42,20 @@ Pass a 2D NumPy array of shape ``(N_queries, dim)`` to search multiple queries i
 
 ---
 
-Search Parameter: `eps_or_ef`
------------------------------
+Search Parameter: ``eps_or_ef``
+-------------------------------
 
-The exploration behavior is controlled by the unified parameter ``eps_or_ef``:
+``eps_or_ef`` controls the speed vs. recall trade-off — higher values find more true neighbors but take longer:
 
-- **Relative Margin Mode (``eps_or_ef < 1.0``)**:
-  Interpreted as the relative distance margin :math:`\epsilon` (epsilon). Traversal continues exploring neighbors as long as candidates are within :math:`(1 + \epsilon) \cdot d_{\text{best}}`.
-  
-  - **Small values** (e.g. ``0.0`` to ``0.05``): Maximum query throughput (QPS) with low latency.
-  - **Higher values** (e.g. ``0.1`` to ``0.3``): Higher recall rate by evaluating more candidate nodes.
-
-- **Beam Width Mode (``eps_or_ef >= 1.0``)**:
-  Interpreted as the fixed candidate beam width :math:`ef` (similar to HNSW). Traversal maintains a bounded priority queue of candidate vertices.
-
-  - **Examples**: ``eps_or_ef=32``, ``64``, or ``128`` for predictable exploration depth and high recall.
+- **``< 1.0`` (``eps`` mode, recommended default):** Stops searching once nearby neighbors aren't close enough to the current k-th best result (relative margin ``eps``). Adapts automatically to the data. Start with ``0.1``; lower (``0.0``–``0.05``) is faster, higher (``0.2``–``0.3``) gives higher recall.
+- **``>= 1.0`` (``ef`` mode):** Always keeps the ``ef`` best candidates while searching. Gives more predictable latency per query (e.g. ``64``, ``128``, ``200``).
 
 .. code-block:: python
 
-   # Relative margin exploration (DEG default)
+   # eps mode (default)
    res_eps = graph.search(query, k=10, eps_or_ef=0.1)
 
-   # Fixed candidate pool exploration (HNSW-style)
+   # Fixed candidate queue (ef mode)
    res_ef = graph.search(query, k=10, eps_or_ef=64)
 
 ---

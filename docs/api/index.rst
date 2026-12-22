@@ -1,7 +1,7 @@
 API Reference
 =============
 
-Complete Python API reference for the `deglib` package.
+Complete Python API reference for the ``deglib`` package.
 
 .. toctree::
    :maxdepth: 2
@@ -14,4 +14,5 @@ Complete Python API reference for the `deglib` package.
    search
    analysis
    optimization
+   tuning
    cpu

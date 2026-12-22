@@ -6,11 +6,11 @@ This quickstart guide demonstrates how to build an Exploration Graph, save and l
 Core Workflow
 -------------
 
-A typical `deglib` workflow consists of four simple steps:
+A typical ``deglib`` workflow consists of four simple steps:
 
 1. **Prepare Data**: Feature vectors represented as a 2D float32 NumPy array.
 2. **Build Index**: Construct an Exploration Graph using :func:`deglib.build`.
-3. **Query the Index**: Find the `k` nearest neighbors with :meth:`~deglib.graph.DynamicExplorationGraph.search`.
+3. **Query the Index**: Find the ``k`` nearest neighbors with :meth:`~deglib.graph.DynamicExplorationGraph.search`.
 4. **Save & Reload**: Persist the search graph to disk for production reuse.
 
 Complete Example
@@ -62,15 +62,13 @@ You can search multiple query vectors in parallel by passing a 2D NumPy array:
    # Result shapes: (100, 10)
    print("Batch result shape:", batch_res.indices.shape)
 
-Understanding the `eps_or_ef` Parameter
----------------------------------------
+Understanding the ``eps_or_ef`` Parameter
+-----------------------------------------
 
-The ``eps_or_ef`` parameter controls graph traversal trade-offs:
+The ``eps_or_ef`` parameter controls the speed vs. recall trade-off — higher values find more true neighbors but take longer:
 
-- **Relative Margin Mode (``eps_or_ef < 1.0``)**: Traversal evaluates candidates within :math:`(1 + \epsilon) \cdot d_{\text{best}}`.
-  - Higher values (e.g. ``0.2``): Higher recall at slightly lower QPS.
-  - Lower values (e.g. ``0.0`` to ``0.05``): High throughput search with low latency.
-- **Fixed Pool Mode (``eps_or_ef >= 1.0``)**: Fixed candidate beam width (e.g. ``64``, ``128``) similar to HNSW's ``efSearch``.
+- **``< 1.0`` (``eps`` mode, recommended default):** Stops searching once nearby neighbors aren't close enough to the current k-th best result (relative margin ``eps``). Adapts automatically to the data. Start with ``0.1``; lower (``0.0``–``0.05``) is faster, higher (``0.2``–``0.3``) gives higher recall.
+- **``>= 1.0`` (``ef`` mode):** Always keeps the ``ef`` best candidates while searching. Gives more predictable latency per query (e.g. ``64``, ``128``, ``200``).
 
 Next Steps
 ----------

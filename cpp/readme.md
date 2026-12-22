@@ -16,7 +16,7 @@ It supports both static and dynamic streaming datasets through incremental exten
 - **Multi-Threaded Builder**: `deglib::builder::EvenRegularGraphBuilder` with lock-free batch scheduling and customizable optimization profiles (`StreamingData`, `LowLID`, `HighLID`).
 - **Hardware-Accelerated SIMD**:
   - Hand-optimized AVX-512, AVX2, and VNNI vector kernels with automatic runtime/compiler dispatch and Scalar fallback.
-  - Metrics: `FP32_L2`, `FP32_InnerProduct`, `Uint8_L2`, `Uint8_InnerProduct`, `Int8_L2`, `Int8_InnerProduct`, `Uint4_L2`, `Uint4_InnerProduct`, `Int4_L2`, `Int4_InnerProduct`, `UInt7_L2`, `UInt7_InnerProduct`, `FP16_L2`, `FP16_InnerProduct`, and quantized `EVP_InnerProduct`.
+  - Metrics: `FP32_L2`, `FP32_InnerProduct`, `FP16_L2`, `FP16_InnerProduct`, `Uint8_L2`, `Uint8_InnerProduct`, `Uint8_L1`, `Int8_InnerProduct`, `Uint7_L2`, `Uint7_InnerProduct`, `Uint4_L2`, `Uint4_InnerProduct`, `Uint4_L1`, `Int4_InnerProduct`, and `EVP_InnerProduct`.
 - **Graph Optimization & Diagnostics**:
   - Topology pruning (`prune_worst_edges`, `prune_non_mrng_edges`).
   - Analysis suite (`analyze_graph`, connectivity validation, exploration reachability).
@@ -136,7 +136,7 @@ graph.search_batch(
     /*threads=*/8
 );
 
-// 2. Batch search with fixed candidate beam width (ef)
+// 2. Batch search with fixed candidate count (ef)
 graph.search_batch_ef(
     std::span<const float>(batch_queries),
     num_queries,
@@ -180,7 +180,7 @@ searcher.optimize(/*n_clusters=*/128); // entry vertex medoids via k-means
 // 2. Query with relative distance margin (eps_or_ef < 1.0)
 auto eps_results = searcher.search(std::span<const float>(query), /*k=*/10, /*eps_or_ef=*/0.1f);
 
-// 3. Query with fixed candidate pool size (eps_or_ef >= 1.0, HNSW-style)
+// 3. Query with fixed candidate queue size (eps_or_ef >= 1.0)
 auto ef_results = searcher.search(std::span<const float>(query), /*k=*/10, /*eps_or_ef=*/128.0f);
 ```
 
@@ -361,27 +361,14 @@ For a complete breakdown of namespaces, class hierarchies, and public operations
 - `deglib::graph::`: Low-level graph representations (`SizeBoundedGraph`, `DynamicGraph`, `ReadOnlyGraph`, `InternalGraph`).
 - `deglib::builder::`: Construction and multithreaded builders (`EvenRegularGraphBuilder`).
 - `deglib::distances::`: Feature spaces and SIMD metrics (`FloatSpace`, `Metric`).
-- `deglib::optimization::`: Graph topology refinement, FLAS pre-sorting, quantization, and edge pruning.
+- `deglib::transformation::`: Spatial transforms, rotations, and quantizer pipelines.
+- `deglib::optimization::`: FLAS pre-sorting and edge pruning.
+- `deglib::tuning::`: Pre-build dataset profiling and target/quantizer prediction.
+- `deglib::search::`: Search filtering (`Filter`), `Searcher`, `Reranker`, and calibration.
 - `deglib::analysis::`: Graph health metrics, degree statistics, and reachability.
 
 ---
 
 ## Datasets
 
-The following standard datasets are supported for benchmarking and reproducing paper results (automatically downloaded and preprocessed by the benchmark executables):
-
-| Dataset   | Archive Name       | Dimension | Base Vectors | Query Vectors | Reference |
-|-----------|--------------------|-----------|--------------|---------------|-----------|
-| Audio     | `audio.tar.gz`     | 192       | 53,387       | 200           | [Princeton CASS](https://www.cs.princeton.edu/cass/) |
-| Enron     | `enron.tar.gz`     | 1369      | 94,987       | 200           | [CMU Enron](https://www.cs.cmu.edu/~enron/) |
-| SIFT1M    | `sift.tar.gz`      | 128       | 1,000,000    | 10,000        | [Texmex](http://corpus-texmex.irisa.fr/) |
-| DEEP1M    | `deep1m.tar.gz`    | 96        | 1,000,000    | 10,000        | [PPUDA](https://github.com/facebookresearch/ppuda) |
-| GloVe-100 | `glove-100.tar.gz` | 100       | 1,183,514    | 10,000        | [Stanford GloVe](https://nlp.stanford.edu/projects/glove/) |
-
-### Pre-built Graphs
-
-| Dataset   | DEG Graph File |
-|-----------|----------------|
-| SIFT1M    | [sift_128D_L2_DEG30.deg](https://static.visual-computing.com/paper/DEG/sift_128D_L2_DEG30.zip) |
-| DEEP1M    | [deep1m_96D_L2_DEG30.deg](https://static.visual-computing.com/paper/DEG/deep1m_96D_L2_DEG30.zip) |
-| GloVe-100 | [glove_100D_L2_DEG30.deg](https://static.visual-computing.com/paper/DEG/glove_100D_L2_DEG30.zip) |
+Standard benchmark datasets (Audio, Enron, SIFT1M, DEEP1M, GloVe-100) and pre-built `.deg` graphs are listed in the root [readme.md](../readme.md#datasets--pre-built-graphs).

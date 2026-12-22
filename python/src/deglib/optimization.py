@@ -52,6 +52,7 @@ def presort(
     Args:
         vectors: 2D ``float32`` or ``float16`` NumPy array of shape ``(N, dim)``.
         metric: Metric used for FLAS distance comparisons. Accepts:
+
             - High-level metric strings: ``"l2"``, ``"euclidean"``, ``"cosine"``,
               ``"normalized"``, ``"ip"``, ``"innerproduct"``, ``"inner_product"``, ``"mips"``.
             - Explicit ``Metric`` or metric string: ``Metric.FP32_L2``, ``Metric.FP16_L2``,

@@ -12,6 +12,12 @@ including edge weight distributions, graph connectivity, RNG compliance, and rea
 Full Graph Summary
 ------------------
 
+.. autoclass:: deglib.analysis.GraphStats
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :member-order: bysource
+
 .. autofunction:: deglib.analysis.analyze_graph
 
 .. autofunction:: deglib.analysis.calc_graph_quality

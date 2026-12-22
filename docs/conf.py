@@ -23,6 +23,7 @@ version = deglib.__version__
 
 extensions = [
     'sphinx.ext.autodoc',
+    'sphinx.ext.napoleon',
     'sphinx_rtd_theme',
 ]
 

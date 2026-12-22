@@ -3,7 +3,7 @@
 Graph
 =====
 
-The `DynamicExplorationGraph` is the central graph class for building, searching, exploring, and saving Exploration Graphs.
+The ``DynamicExplorationGraph`` is the central graph class for building, searching, exploring, and saving Exploration Graphs.
 
 DynamicExplorationGraph
 -----------------------
@@ -28,3 +28,7 @@ Factory & Loader Functions
 .. autofunction:: deglib.graph.load_dynamic_graph
 
 .. autofunction:: deglib.graph.load_mutable_graph
+
+.. autofunction:: deglib.graph.compress
+
+.. autofunction:: deglib.graph.get_num_useful_threads

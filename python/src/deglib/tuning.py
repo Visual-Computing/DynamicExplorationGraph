@@ -206,6 +206,7 @@ def predict_quantization(
     Predict whether ``Metric.Uint7_L2`` outperforms ``Metric.Int8_InnerProduct``.
 
     Dispatches automatically based on input type:
+
     - **2D NumPy array** (``deglib.build``, ``deglib.reranker_with_data``): uses **K5-Top** on raw unnormalized vectors.
     - **``DynamicExplorationGraph``** (``deglib.compress``, ``deglib.searcher``, ``deglib.reranker``): uses the
       L2-invariant **A1+A2** ensemble on unit-sphere ``cosine``/``normalized`` graphs (passing ``is_cosine`` from

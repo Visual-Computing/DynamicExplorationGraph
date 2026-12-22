@@ -25,6 +25,23 @@ Searcher
    :show-inheritance:
    :member-order: bysource
 
+.. autofunction:: deglib.search.searcher
+
+Recall & Pareto Calibration
+---------------------------
+
+.. autoclass:: deglib.search.RecallTable
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :member-order: bysource
+
+.. autoclass:: deglib.search.ParetoLine
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :member-order: bysource
+
 Filter
 ------
 
@@ -42,6 +59,10 @@ Re-Ranking
    :undoc-members:
    :show-inheritance:
    :member-order: bysource
+
+.. autofunction:: deglib.search.reranker
+
+.. autofunction:: deglib.search.reranker_with_data
 
 .. autofunction:: deglib.search.rerank
 
@@ -71,11 +92,11 @@ High-Performance Searcher with Reranking
        reranker=reranker,
    )
 
-   # Single query using relative margin (eps_or_ef < 1.0)
+   # Single query (eps mode: eps_or_ef < 1.0)
    res = searcher.search(query, k=10, eps_or_ef=0.1, rerank_factor=1.5, return_distances=True)
    indices, distances = res.indices, res.distances
 
-   # Single query using fixed pool exploration (eps_or_ef >= 1.0, HNSW-style)
+   # Single query using fixed candidate queue (eps_or_ef >= 1.0)
    res_ef = searcher.search(query, k=10, eps_or_ef=128, rerank_factor=1.5, return_distances=True)
    indices_ef, distances_ef = res_ef.indices, res_ef.distances
 

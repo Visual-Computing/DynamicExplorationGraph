@@ -1,8 +1,7 @@
 Dynamic Exploration Graph Documentation
 =======================================
 
-The Dynamic Exploration Graph (DEG) algorithm is a fast graph-based approximate nearest neighbor search library.
-It offers performance comparable to HNSW while providing dynamic graph modification and robust exploration capabilities.
+The Dynamic Exploration Graph (DEG) is a fast graph-based approximate nearest neighbor search library supporting dynamic graph modification and exploratory traversal.
 
 .. image:: https://raw.githubusercontent.com/Visual-Computing/DynamicExplorationGraph/5a9e1274876539ffdbaedf916e8c077e0dec7798/figures/anns_qps_vs_recall.jpg
    :alt: Plot visualizing the performance of different Search Methods

@@ -6,12 +6,12 @@ Requirements
 
 - **Python**: 3.10 or newer
 - **Operating Systems**: Linux (x86_64), Windows (x86_64), macOS (Apple Silicon / ARM64)
-- **Dependencies**: `numpy`
+- **Dependencies**: ``numpy>=2.2``, ``psutil``
 
 Standard Installation
 ---------------------
 
-The easiest and recommended way to install `deglib` is from `PyPI <https://pypi.org/project/deglib/>`_:
+The easiest and recommended way to install ``deglib`` is from `PyPI <https://pypi.org/project/deglib/>`_:
 
 Using pip:
 
@@ -41,14 +41,14 @@ If you want the latest development version or need to build directly on your mac
 
    .. code-block:: bash
 
-      pip install setuptools==83.0.0 pybind11==3.0.4 build==1.5.0 wheel==0.48.0
+      pip install setuptools==83.0.0 nanobind==3.1.0 build==1.5.0 wheel==0.48.0
       python setup.py copy_build_files
 
    Or using ``uv``:
 
    .. code-block:: bash
 
-      uv pip install setuptools==83.0.0 pybind11==3.0.4 build==1.5.0 wheel==0.48.0
+      uv pip install setuptools==83.0.0 nanobind==3.1.0 build==1.5.0 wheel==0.48.0
       uv run python setup.py copy_build_files
 
 
@@ -67,7 +67,7 @@ If you want the latest development version or need to build directly on your mac
 Verifying Installation
 ----------------------
 
-Verify that `deglib` is installed correctly and check the active version:
+Verify that ``deglib`` is installed correctly and check the active version:
 
 .. code-block:: python
 

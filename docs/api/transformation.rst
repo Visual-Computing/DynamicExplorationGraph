@@ -7,6 +7,7 @@ Overview
 --------
 
 The ``deglib.transformation`` module provides tools for:
+
 - Mapping Maximum Inner Product Search (MIPS) to Euclidean (L2) distance search.
 - Fitting and applying stateful vector quantizers to compress feature vectors into INT8, UINT8, or bit-packed EVP formats.
 - Chaining multiple transformations into pipelines that can be embedded into read-only graph indices.
@@ -16,6 +17,12 @@ Feature Transformations
 
 .. autoclass:: deglib.transformation.FeatureTransformation
    :members:
+
+.. autoclass:: deglib.transformation.TransformationType
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :member-order: bysource
 
 Transform & Quantizer Factories
 -------------------------------
@@ -38,7 +45,7 @@ All transformations are created pre-fitted/validated via ``make_*`` factory func
    representations :math:`\{-1, 0, +1\}^d`. Each vector is stored in two compact bitmasks
    (each :math:`\lceil d / 8 \rceil` bytes): one mask for :math:`+1` bits, and one for :math:`-1` bits, totaling :math:`2 \times \lceil d / 8 \rceil` bytes.
    Arbitrary dimensions (not divisible by 8) are supported via high-bit zero padding in the tail byte.
-   Distances are computed using symmetric bitwise popcount operations (`Metric.EVP_InnerProduct`).
+   Distances are computed using symmetric bitwise popcount operations (``Metric.EVP_InnerProduct``).
 
    - **``non_zeros = 0`` (Default / Recommended)**: Enables automatic data-driven calibration on the input vectors.
      The factory samples 2,000 base vectors and 100 queries, computes exact top-100 ground truth,
@@ -47,11 +54,7 @@ All transformations are created pre-fitted/validated via ``make_*`` factory func
 
 .. autofunction:: deglib.transformation.make_scalar_quantizer_int8
 
-.. autofunction:: deglib.transformation.make_scalar_quantizer_int8_perdim
-
 .. autofunction:: deglib.transformation.make_scalar_quantizer_uint8
-
-.. autofunction:: deglib.transformation.make_scalar_quantizer_uint8_perdim
 
 .. autofunction:: deglib.transformation.make_scalar_quantizer_uint4
 
@@ -88,7 +91,7 @@ Scalar INT8 Quantization
    int8_data = quantizer.transform_database(data)
 
    # Build graph with quantized features (or let deglib.build quantize float32 automatically)
-   graph = deglib.build(int8_data, metric=deglib.Metric.Int8_L2)
+   graph = deglib.build(int8_data, metric=deglib.Metric.Int8_InnerProduct)
 
    # Quantize query vector at search time
    query = np.random.randn(dim).astype(np.float32)

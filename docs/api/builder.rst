@@ -28,6 +28,15 @@ build
 
 .. autofunction:: deglib.builder.build
 
+BuilderStatus
+-------------
+
+.. autoclass:: deglib.builder.BuilderStatus
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :member-order: bysource
+
 ProgressCallback
 ----------------
 
