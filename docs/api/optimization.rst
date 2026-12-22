@@ -20,7 +20,7 @@ Graph pruning optimizes search performance and graph quality by removing subopti
 Index Pre-Sorting (FLAS)
 ------------------------
 
-Fast Linear Alignment Scheme (FLAS) computes a 1D ordering of high-dimensional vectors to enhance spatial locality, resulting in faster graph construction and cache-efficient traversal.
+Fast Linear Assignment Sorter (FLAS) computes a 1D ordering of high-dimensional vectors to enhance spatial locality, resulting in faster graph construction and cache-efficient traversal.
 
 .. autofunction:: deglib.optimization.presort
 

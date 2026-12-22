@@ -74,6 +74,10 @@ Pipeline Application
 Example Usage
 -------------
 
+.. note::
+
+   For most workflows, :func:`deglib.build` (with ``compress=...``) and :func:`deglib.compress` create and attach these pipelines automatically. Use the factories below when you need explicit control over individual transform stages.
+
 Scalar INT8 Quantization
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -47,7 +47,7 @@ def presort(
     seed: int = 42,
 ) -> np.ndarray:
     """
-    Perform 1D pre-sorting of dataset feature vectors using FLAS (Fast Linear Alignment Scheme).
+    Perform 1D pre-sorting of dataset feature vectors using FLAS (Fast Linear Assignment Sorter).
 
     Args:
         vectors: 2D ``float32`` or ``float16`` NumPy array of shape ``(N, dim)``.

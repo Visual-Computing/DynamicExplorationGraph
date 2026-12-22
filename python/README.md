@@ -1,6 +1,6 @@
 # deglib: Dynamic Exploration Graph for Python
 
-High-throughput approximate nearest neighbor search (ANNS), dynamic streaming updates, and exploratory graph navigation — powered by C++20 with AVX2/AVX-512 SIMD kernels via `nanobind`.
+Approximate nearest neighbor search (ANNS), dynamic index updates, and exploratory graph search — backed by C++20 with AVX2/AVX-512 SIMD kernels via `nanobind`.
 
 ---
 
@@ -10,15 +10,7 @@ High-throughput approximate nearest neighbor search (ANNS), dynamic streaming up
 pip install deglib
 ```
 
-Or build from source using [`uv`](https://docs.astral.sh/uv/):
-
-```bash
-cd python/
-uv venv
-uv pip install setuptools==83.0.0 nanobind==3.1.0 build==1.5.0 wheel==0.48.0
-uv run python setup.py copy_build_files
-uv pip install -e . --no-build-isolation
-```
+Requires Python 3.10+ (`numpy`, `psutil`). For building from source, see [Development & Building from Source](#development--building-from-source).
 
 ---
 
@@ -31,7 +23,7 @@ import deglib
 data = np.random.randn(10_000, 128).astype(np.float32)
 query = np.random.randn(128).astype(np.float32)
 
-# 1. Build search index directly from data
+# 1. Build a search graph directly from data
 graph = deglib.build(data, metric="l2")
 
 # 2. Search top-10 nearest neighbors
@@ -42,7 +34,7 @@ print("IDs:", res.indices, "| Distances:", res.distances)
 queries = np.random.randn(100, 128).astype(np.float32)
 batch_res = graph.search(queries, k=10, eps_or_ef=0.1, threads=0)
 
-# 4. Save and reload as compact read-only graph
+# 4. Save and reload as a compact read-only graph
 graph.save_graph("index.deg")
 readonly_graph = deglib.load_graph("index.deg")
 ```
@@ -53,7 +45,7 @@ readonly_graph = deglib.load_graph("index.deg")
 
 ### Compressed Search with Reranking
 
-Build in FP32, compress to 8-bit for fast graph traversal, and automatically extract an FP16 reranker for exact candidate re-scoring:
+Build in FP32, compress to 8-bit for fast graph traversal, and automatically extract an FP16 reranker to re-score the top candidates:
 
 ```python
 graph = deglib.build(data, metric="cosine")
@@ -67,7 +59,6 @@ res = searcher.search(
     return_distances=True,
 )
 print("IDs:", res.indices, "| Distances:", res.distances)
-print("Graph dists:", res.graph_distance_count, "| Rerank dists:", res.rerank_distance_count)
 ```
 
 For lower build RAM, compress directly during construction via `deglib.build(data, metric="l2", compress="8bit")`.
@@ -77,7 +68,7 @@ For lower build RAM, compress directly during construction via `deglib.build(dat
 ```python
 from deglib.search import Filter
 
-# Restrict search to allowed external labels
+# Restrict results to a subset of external labels
 allowed_ids = np.array([1, 5, 10, 42, 99], dtype=np.int32)
 search_filter = Filter(allowed_ids, max_value=graph.size())
 res = searcher.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter, return_distances=True)
@@ -116,14 +107,14 @@ print(f"Added: {status.added}, Deleted: {status.deleted}")
 | `"normalized"` | Already L2-normalized vectors (`\|\|x\|\|_2 == 1`, skips normalization) |
 | `"ip"` / `"mips"` | Norm-sensitive Maximum Inner Product Search |
 
-For explicit quantized metrics (e.g. `Metric.Uint7_L2`, `Metric.Int8_InnerProduct`, `Metric.Uint4_L2`, `Metric.EVP_InnerProduct`), see [API.md](API.md#2-metrics--cpu-deglibdistances-deglibcpu).
+For explicit quantized metrics (e.g. `Metric.Uint7_L2`, `Metric.Int8_InnerProduct`, `Metric.Uint4_L2`, `Metric.EVP_InnerProduct`), see the [API Reference](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/python/API.md#2-metrics--cpu-deglibdistances-deglibcpu).
 
 ### `compress`
 
 | Value | Behavior |
 | :--- | :--- |
 | `"32bit"` / `"16bit"` | Exact `FP32` or half-precision `FP16` |
-| `"8bit"` / `"auto"` | Auto-selects `Uint7_L2` vs. `Int8_InnerProduct` (or `Uint7_L2` on L2) |
+| `"8bit"` / `"auto"` | Picks `Uint7_L2` vs. `Int8_InnerProduct` automatically (or `Uint7_L2` on L2) |
 | `"4bit"` | Packed 4-bit (`Uint4_L2` or `Int4_InnerProduct`) |
 | `"2bit"` / `"evp"` | Ternary bit-packed `EVP_InnerProduct` |
 
@@ -136,23 +127,35 @@ Controls the speed vs. recall trade-off — higher values find more true neighbo
 
 ### `OptimizationTarget`
 
+All targets support adding and removing vertices; they differ in how new batches are inserted:
+
 - `Auto` *(default in `deglib.build`)*: Selects `LowLID` vs. `StreamingData` from dataset geometry.
-- `LowLID` / `HighLID`: Multi-threaded parallel construction (`LID <= 15` / `LID > 15`).
-- `StreamingData`: Single-threaded, distribution-agnostic updates for interleaved additions/deletions.
+- `LowLID` / `HighLID`: Multi-threaded batch insertion (`LID <= 15` / `LID > 15`).
+- `StreamingData`: Single-threaded insertion for unknown LID or shifting distributions.
 
 ---
 
 ## Further Reading
 
-- **Compact API Reference:** [python/API.md](API.md)
+- **Compact API Reference:** [python/API.md](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/python/API.md)
 - **Full Documentation:** [dynamic-exploration-graph.readthedocs.io](https://dynamic-exploration-graph.readthedocs.io/)
-- **Runnable Examples:** [examples/](../examples/) (`acorn`, `candor`, `graph_2d`, `knng`, `mips`, `static_data`, `vibe`, `dynamic_data`, `sliding_window`)
+- **Runnable Examples:** [examples/](https://github.com/Visual-Computing/DynamicExplorationGraph/tree/main/examples) (`acorn`, `graph_2d`, `knng`, `mips`, `static_data`, `vibe`, `dynamic_data`, `sliding_window`)
 
 ---
 
-## Development
+## Development & Building from Source
 
-Requires [`uv`](https://docs.astral.sh/uv/) and a C++20 compiler. After following the source build steps above inside `python/`:
+Requires [`uv`](https://docs.astral.sh/uv/) and a C++20 compiler:
+
+```bash
+cd python/
+uv venv
+uv pip install setuptools==83.0.0 nanobind==3.1.0 build==1.5.0 wheel==0.48.0
+uv run python setup.py copy_build_files
+uv pip install -e . --no-build-isolation
+```
+
+Common commands inside `python/`:
 
 - **Run tests:** `uv run pytest`
 - **Format code:** `uv run ruff format .`

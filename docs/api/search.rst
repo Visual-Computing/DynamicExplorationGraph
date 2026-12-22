@@ -1,14 +1,14 @@
 Search & Re-Ranking
 =====================
 
-Query search filtering, high-performance execution, and re-ranking routines.
+Query search filtering, fast execution, and re-ranking routines.
 
 Overview
 --------
 
 ``deglib`` provides tools to constrain nearest-neighbor exploration (via :class:`~deglib.search.Filter`),
 to execute exact re-ranking across candidate index pools (via :func:`~deglib.search.rerank`),
-and to run high-throughput, end-to-end query pipelines (via :class:`~deglib.search.Searcher`).
+and to run search pipelines with optional quantization and reranking (via :class:`~deglib.search.Searcher`).
 
 Searcher
 --------
@@ -69,8 +69,8 @@ Re-Ranking
 Example Usage
 -------------
 
-High-Performance Searcher with Reranking
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Searcher with Reranking
+^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: python
 

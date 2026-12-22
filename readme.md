@@ -1,6 +1,6 @@
 <h1 align="center">Dynamic Exploration Graph (DEG)</h1>
 <div align="center">
-High-throughput approximate nearest neighbor and exploratory search library implementing continuous edge optimization and dynamic stream indexing (<a href="https://doi.org/10.1007/978-981-96-2054-8_25">MMM '25</a>, <a href="https://doi.org/10.1145/3652583.3658117">ICMR '24</a>).
+Approximate nearest neighbor and exploratory graph search library with dynamic updates and built-in vector compression (<a href="https://doi.org/10.1007/978-981-96-2054-8_25">MMM '25</a>, <a href="https://doi.org/10.1145/3652583.3658117">ICMR '24</a>).
 </div>
 <br/>
 
@@ -13,20 +13,13 @@ High-throughput approximate nearest neighbor and exploratory search library impl
     <a href="https://github.com/Visual-Computing/DynamicExplorationGraph/stargazers"><img src="https://img.shields.io/github/stars/Visual-Computing/DynamicExplorationGraph" alt="GitHub stars" /></a>
 </div>
 
-
-
 ---
 
-- **C++20 header-only library** with native Python bindings (`deglib`)
-- **Dynamic streaming**: Incremental addition, removal, and continuous edge optimization
-- **Multi-threaded construction**: Parallel index building with dynamic edge optimization
-- **SIMD acceleration**: Hand-optimized AVX2, AVX-512, and VNNI kernels with automatic runtime dispatch
-- **Zero-overhead search**: Unified single and batch search with direct memory mapping and no bridge allocations
-- **Supported data types**: `float32`, `float16`, `int8`, `uint8`, `int4`, `uint4`, `uint7`, `evp-bits`
-- **Supported metrics**: Euclidean ($L_2$), Inner Product / Cosine, quantized EVP
-- **Feature transformation & quantization pipeline**: Integrated scalar INT8/UINT8/INT4/UINT4/UINT7/FP16, bit-packed EVP, and MIPS transforms
-- **Exploratory graph traversal**: High-throughput parallel exploration, path reachability, and batch neighbor lookups
-- **Serialization**: Native `.deg` file format for saving and loading graphs across C++ and Python
+- **Header-only C++20 & Python (`deglib`)**: Zero external runtime dependencies in C++; native Python bindings via `nanobind`
+- **Dynamic index updates**: Insert and delete vectors incrementally with continuous edge optimization, without rebuilding the index
+- **Multi-threaded & SIMD-accelerated**: Parallel batch construction and batch queries using AVX2, AVX-512, and VNNI kernels with runtime dispatch
+- **Built-in compression & reranking**: Supports Euclidean (L2), Cosine, Inner Product (MIPS), and L1 distances with automatic 16/8/4/2-bit quantization and two-stage reranking
+- **Exploratory graph search**: Query with unseen vectors (`search`), filter by allowed IDs, or navigate directly from indexed items (`explore`, `get_neighbors`, `has_path`)
 
 ---
 
@@ -34,65 +27,57 @@ High-throughput approximate nearest neighbor and exploratory search library impl
 
 ### Python
 
-Install the module via pip:
-
 ```bash
 pip install deglib
 ```
-
-Build a search graph and query nearest neighbors:
 
 ```python
 import numpy as np
 import deglib
 
-# 10,000 vectors with 128 dimensions
 data = np.random.randn(10_000, 128).astype(np.float32)
 query = np.random.randn(128).astype(np.float32)
 
-# 1. Build search index directly from data
+# 1. Build a search graph (metric: "l2", "cosine", "normalized", or "ip")
 graph = deglib.build(data, metric="l2")
 
-# 2. Search top-10 nearest neighbors (eps_or_ef: < 1.0 = eps, >= 1.0 = ef)
+# 2. Search top-10 nearest neighbors (higher eps_or_ef = better recall, slower)
 res = graph.search(query, k=10, eps_or_ef=0.1)
-
-# Or multi-threaded batch search across multiple queries:
-# queries = np.random.randn(100, 128).astype(np.float32)
-# batch_res = graph.search(queries, k=10, eps_or_ef=0.1, threads=4)
-
-print("Top-10 neighbor IDs:", res.indices)
+print("IDs:", res.indices)
 print("Distances:", res.distances)
-print("Graph distance evals:", res.graph_distance_count, "| Hops:", res.graph_hop_count)
 
-# 3. Save graph for serving (works for both mutable and read-only graphs)
+# 3. Optional: compress to 8-bit and auto-extract an FP16 reranker for serving
+searcher = deglib.searcher(graph, compress="8bit", reranker=True)
+res = searcher.search(query, k=10, eps_or_ef=0.1, rerank_factor=1.5, return_distances=True)
+
+# 4. Save and reload
 graph.save_graph("index.deg")
+loaded = deglib.load_graph("index.deg")
 ```
 
-For more Python examples, check the [examples/](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/examples) directory or read the [Official Documentation](https://dynamic-exploration-graph.readthedocs.io/en/latest/tutorials/quickstart.html).
+See the [Python README](python/README.md), [Python API Reference](python/API.md), [examples/](examples/), or the [Official Documentation](https://dynamic-exploration-graph.readthedocs.io/).
 
 ---
 
 ### C++
 
-`deglib` is a header-only C++20 library. Simply add the `cpp/deglib/include` directory to your project:
+`deglib` is header-only C++20 — add `cpp/deglib/include` to your include path:
 
 ```cpp
 #include <deglib/deglib.h>
 #include <iostream>
-#include <vector>
 #include <random>
+#include <vector>
 
 int main() {
     const uint32_t num_vectors = 10'000;
     const uint32_t dims = 128;
 
-    // Generate example feature dataset
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
     std::vector<float> dataset(num_vectors * dims);
     for (auto& val : dataset) val = dist(rng);
 
-    // Build graph index directly from data
     auto graph = deglib::build_from_data(
         std::span<const float>(dataset),
         dims,
@@ -101,12 +86,10 @@ int main() {
         deglib::distances::Metric::FP32_L2
     );
 
-    // Query top-10 nearest neighbors
     std::vector<float> query(dims);
     for (auto& val : query) val = dist(rng);
 
     auto results = graph.search(std::span<const float>(query), /*k=*/10, /*eps=*/0.1f);
-
     for (size_t i = 0; i < results.size(); ++i) {
         std::cout << "Label: " << results.indices[i]
                   << " | Distance: " << results.distances[i] << "\n";
@@ -114,36 +97,36 @@ int main() {
 }
 ```
 
-For full C++ build instructions, CMake presets, and architecture details, refer to the [cpp/ README](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/cpp/readme.md).
+See the [C++ README](cpp/readme.md) and [C++ API Reference](cpp/API.md) for CMake presets, benchmarks, and incremental construction.
 
 ---
 
 ## Repository Structure
 
-```
+```text
 DynamicExplorationGraph/
-├── cpp/          # High-performance C++20 Header-Only library, CMake Presets, Tests & Benchmarks
-├── python/       # Python Bindings (deglib), Pytest Suite & Wheel Build Configuration
-├── examples/     # Ready-to-run Python examples (acorn, candor, graph_2d, knng, mips, static_data, vibe, dynamic_data, sliding_window)
-├── java/         # Java implementation & Benchmarks
-└── docs/         # Sphinx / ReadTheDocs Documentation
+├── cpp/          # C++20 header-only library, CMake presets, tests & benchmarks
+├── python/       # Python bindings (deglib), pytest suite & wheel build config
+├── examples/     # Runnable Python examples (acorn, graph_2d, knng, mips, static_data, vibe, dynamic_data, sliding_window)
+├── java/         # Java implementation & benchmarks
+└── docs/         # Sphinx / ReadTheDocs documentation
 ```
 
 ---
 
 ## Performance
 
-**Approximate Nearest Neighbor Search (ANNS)**: Querying unindexed vectors across various graph exploration margins ($\epsilon$).  
+**Approximate Nearest Neighbor Search (ANNS)**: Querying unindexed vectors across different `eps` values.
 <img src="figures/anns_qps_vs_recall.jpg" alt="ANNS QPS vs Recall" />
 
-**Exploratory Search (Indexed Queries)**: Navigating from existing indexed vertices to discover immediate neighbor clusters.
+**Exploratory Search (Indexed Queries)**: Navigating from existing indexed vertices to discover neighbor clusters.
 <img src="figures/exploration_qps_vs_recall.jpg" alt="Exploration QPS vs Recall" />
 
 ---
 
 ## Datasets & Pre-built Graphs
 
-The following standard datasets and pre-built graph files are supported in [benchmarks](https://github.com/Visual-Computing/DynamicExplorationGraph/tree/main/cpp/bench) and [examples/](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/examples) :
+The following standard datasets and pre-built graph files are used in [cpp/bench/](cpp/bench/) and [examples/](examples/):
 
 | Dataset | Dimension | Base Vectors | Query Vectors | Pre-built Graph | Reference |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -154,18 +137,18 @@ The following standard datasets and pre-built graph files are supported in [benc
 | **Enron** | 1,369 | 94,987 | 200 | *Auto-generated* | [CMU Enron](https://www.cs.cmu.edu/~enron/) |
 
 > [!NOTE]
-> When executing [benchmarks](https://github.com/Visual-Computing/DynamicExplorationGraph/tree/main/cpp/bench) or Python [examples/](https://github.com/Visual-Computing/DynamicExplorationGraph/blob/main/examples) , datasets are automatically downloaded and prepared on first run.
+> When running [cpp/bench/](cpp/bench/) or Python [examples/](examples/), datasets are automatically downloaded and prepared on first run.
 
 ---
 
 ## Citation
 
-If you use the library in an academic context, please consider citing our papers:
+If you use this library in an academic context, please cite our papers:
 
 > Hezel, N., Barthel, K.U., Schilling, B., Schall, K., Jung, K. Dynamic Exploration Graph: A Novel Approach for Efficient Nearest Neighbor Search in Evolving Multimedia Datasets. MultiMedia Modeling (MMM 2025): 333–347.
 
 ```bibtex
-@article{Hezel2025,
+@inproceedings{Hezel2025,
   author    = {Hezel, Nico and Barthel, Kai Uwe and Schilling, Bruno and Schall, Konstantin and Jung, Klaus},
   title     = {Dynamic Exploration Graph: A Novel Approach for Efficient Nearest Neighbor Search in Evolving Multimedia Datasets},
   booktitle = {MultiMedia Modeling},
@@ -191,7 +174,6 @@ If you use the library in an academic context, please consider citing our papers
   year      = {2024}
 }
 ```
-
 
 ---
 

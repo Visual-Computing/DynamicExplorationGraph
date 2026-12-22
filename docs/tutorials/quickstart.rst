@@ -1,17 +1,7 @@
 Quickstart
 ==========
 
-This quickstart guide demonstrates how to build an Exploration Graph, save and load it, and perform nearest neighbor search in under two minutes.
-
-Core Workflow
--------------
-
-A typical ``deglib`` workflow consists of four simple steps:
-
-1. **Prepare Data**: Feature vectors represented as a 2D float32 NumPy array.
-2. **Build Index**: Construct an Exploration Graph using :func:`deglib.build`.
-3. **Query the Index**: Find the ``k`` nearest neighbors with :meth:`~deglib.graph.DynamicExplorationGraph.search`.
-4. **Save & Reload**: Persist the search graph to disk for production reuse.
+Build an Exploration Graph, query nearest neighbors, compress for serving, and save to disk in under two minutes.
 
 Complete Example
 ----------------
@@ -25,37 +15,36 @@ Complete Example
    num_samples, dim = 10_000, 128
    data = np.random.randn(num_samples, dim).astype(np.float32)
 
-   # 2. Build the Exploration Graph
+   # 2. Build the graph (metric: "l2", "cosine", "normalized", or "ip")
    graph = deglib.build(
        data,
-       edges_per_vertex=30,  # target number of edges per vertex
-       extend_eps=0.1,       # exploration parameter during construction
+       metric="l2",
+       edges_per_vertex=32,
+       extend_eps=0.1,
    )
    print(f"Graph built with {graph.size()} vertices.")
 
    # 3. Query the index for the 10 nearest neighbors
    query = np.random.randn(dim).astype(np.float32)
    res = graph.search(query, k=10, eps_or_ef=0.1)
+   print("Top-10 IDs:", res.indices)
+   print("Distances:", res.distances)
 
-   print("Top-10 nearest neighbor IDs:", res.indices)
-   print("Corresponding distances:", res.distances)
+   # 4. Wrap in a compressed Searcher with automatic FP16 reranking
+   searcher = deglib.searcher(graph, compress="8bit", reranker=True)
+   res = searcher.search(query, k=10, eps_or_ef=0.1, rerank_factor=1.5, return_distances=True)
 
-   # 4. Save and reload the graph (works for all graph types)
+   # 5. Save and reload as a compact read-only graph
    graph.save_graph("my_graph.deg")
-
-   # Load read-only graph for fast serving
    loaded_graph = deglib.load_graph("my_graph.deg")
-   searcher = deglib.searcher(loaded_graph)
-   loaded_indices = searcher.search(query, k=10, eps_or_ef=0.1).indices
 
 Batch Querying
 --------------
 
-You can search multiple query vectors in parallel by passing a 2D NumPy array:
+Pass a 2D NumPy array to search multiple queries in parallel:
 
 .. code-block:: python
 
-   # Search for 100 queries simultaneously using available CPU threads
    queries = np.random.randn(100, dim).astype(np.float32)
    batch_res = graph.search(queries, k=10, eps_or_ef=0.1, threads=0)
 
@@ -73,7 +62,6 @@ The ``eps_or_ef`` parameter controls the speed vs. recall trade-off — higher v
 Next Steps
 ----------
 
-- Learn about advanced building strategies and incremental loading in :doc:`building_graphs`.
-- Explore query filtering and two-stage re-ranking in :doc:`searching`.
-- Check the complete :doc:`/api/index` for detailed parameter specifications.
-
+- Learn about metrics, compression, and dynamic updates in :doc:`building_graphs`.
+- Explore ``Searcher``, reranking, calibration, filtering, and graph walks in :doc:`searching`.
+- Check the complete :doc:`/api/index` for all classes and functions.

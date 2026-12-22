@@ -1,172 +1,129 @@
 Searching
 =========
 
-This guide covers approximate nearest neighbor search, search parameters, label filtering, exploratory graph walks, neighbor retrieval, and candidate re-ranking.
+This guide covers nearest neighbor search, compressed ``Searcher`` pipelines with reranking, recall calibration, label filtering, and graph exploration.
 
-Vector Search (k-NN)
---------------------
+Direct Graph Search
+-------------------
 
-Querying the graph finds the ``k`` closest feature vectors to an unindexed query vector using :meth:`~deglib.graph.DynamicExplorationGraph.search`:
+Query a graph directly with :meth:`~deglib.graph.DynamicExplorationGraph.search`:
 
 .. code-block:: python
 
    import numpy as np
    import deglib
 
-   # Assume graph is already built (dimension 128)
    dim = 128
    query = np.random.randn(dim).astype(np.float32)
 
-   # Single query (eps mode: eps_or_ef < 1.0)
+   # Single query
    res = graph.search(query, k=10, eps_or_ef=0.1)
-
-   print("Top-10 nearest neighbor IDs:", res.indices)
+   print("Top-10 IDs:", res.indices)
    print("Distances:", res.distances)
-   print("Graph distance evals:", res.graph_distance_count, "| Hops:", res.graph_hop_count)
 
-Batch Search
-^^^^^^^^^^^^
+   # Multi-threaded batch query (2D array of shape (N_queries, dim))
+   queries = np.random.randn(100, dim).astype(np.float32)
+   batch_res = graph.search(queries, k=10, eps_or_ef=0.1, threads=0)
+   print("Batch shape:", batch_res.indices.shape)  # (100, 10)
 
-Pass a 2D NumPy array of shape ``(N_queries, dim)`` to search multiple queries in parallel with multi-threading:
+Searcher & Two-Stage Reranking
+------------------------------
+
+For production serving, wrap the graph with :func:`deglib.searcher`. It converts the graph to a compact read-only layout, tunes entry-point routing and prefetching, and optionally combines a compressed search graph with a higher-precision reranker:
 
 .. code-block:: python
 
-   queries = np.random.randn(100, dim).astype(np.float32)
+   # Build FP32 graph, then serve with 8-bit graph + auto-extracted FP16 reranker
+   graph = deglib.build(data, metric="cosine")
+   searcher = deglib.searcher(graph, compress="8bit", reranker=True)
 
-   # Search 100 queries in parallel using 4 CPU worker threads
-   batch_res = graph.search(queries, k=10, eps_or_ef=0.1, threads=4)
+   # Fetch 1.5 * k candidates from the 8-bit graph and re-score with FP16
+   res = searcher.search(
+       query,
+       k=10,
+       eps_or_ef=0.1,
+       rerank_factor=1.5,
+       return_distances=True,
+   )
 
-   # Result shapes: (100, 10)
-   print("Batch result indices shape:", batch_res.indices.shape)
-   print("Batch result distances shape:", batch_res.distances.shape)
+If your graph is already quantized (so FP32 vectors aren't stored inside it), attach a reranker from external vectors via :func:`deglib.reranker_with_data`:
 
----
+.. code-block:: python
 
-Search Parameter: ``eps_or_ef``
--------------------------------
+   reranker = deglib.reranker_with_data(quantized_graph, data, compress="16bit")
+   searcher = deglib.searcher(quantized_graph, reranker=reranker)
+
+Controlling Speed vs. Recall
+----------------------------
 
 ``eps_or_ef`` controls the speed vs. recall trade-off — higher values find more true neighbors but take longer:
 
 - **``< 1.0`` (``eps`` mode, recommended default):** Stops searching once nearby neighbors aren't close enough to the current k-th best result (relative margin ``eps``). Adapts automatically to the data. Start with ``0.1``; lower (``0.0``–``0.05``) is faster, higher (``0.2``–``0.3``) gives higher recall.
 - **``>= 1.0`` (``ef`` mode):** Always keeps the ``ef`` best candidates while searching. Gives more predictable latency per query (e.g. ``64``, ``128``, ``200``).
 
+Automatic Calibration (``RecallTable`` & ``ParetoLine``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Instead of guessing ``eps_or_ef`` and ``rerank_factor``, calibrate directly on the graph or searcher using self-sampled queries:
+
 .. code-block:: python
 
-   # eps mode (default)
-   res_eps = graph.search(query, k=10, eps_or_ef=0.1)
-
-   # Fixed candidate queue (ef mode)
-   res_ef = graph.search(query, k=10, eps_or_ef=64)
-
----
+   # Pick the fastest (eps_or_ef, rerank_factor) for a target recall@10
+   pareto = searcher.to_pareto_line(k=10)
+   eps_or_ef, rerank_factor = pareto.param_for(target_recall=0.95)
+   res = searcher.search(query, k=10, eps_or_ef=eps_or_ef, rerank_factor=rerank_factor)
 
 Filtering
 ---------
 
-Search (on both :class:`~deglib.search.Searcher` and :class:`~deglib.graph.DynamicExplorationGraph`) and :func:`~deglib.search.rerank` can be constrained to a specific subset of valid vertex IDs using :class:`~deglib.search.Filter`:
+Restrict search (on :class:`~deglib.search.Searcher`, :class:`~deglib.graph.DynamicExplorationGraph`, or :func:`~deglib.search.rerank`) to a subset of allowed external labels using :class:`~deglib.search.Filter`:
 
 .. code-block:: python
 
    from deglib.search import Filter
 
-   # Only allow these specific external labels in search results
    allowed_ids = np.array([5, 12, 42, 108, 500], dtype=np.int32)
    search_filter = Filter(allowed_ids, max_value=graph.size())
 
-   searcher = deglib.searcher(graph)
    res = searcher.search(query, k=5, eps_or_ef=0.1, filter_labels=search_filter, return_distances=True)
-   indices, distances = res.indices, res.distances
+   print("Filtered IDs:", res.indices)
 
-Single queries return arrays sized to the exact number of matching neighbors found (``len <= k``), while 2D batch queries pad missing entries with ``UINT32_MAX`` / ``NaN``.
+Single queries return only the matches found (``len <= k``); 2D batch queries pad missing slots with ``UINT32_MAX`` / ``NaN``.
 
----
+Graph Exploration & Neighbor Lookups
+------------------------------------
 
-Exploration (Graph Walk)
-------------------------
-
-Instead of providing an unindexed feature vector, you can explore the graph topology starting directly from existing vertex labels using :meth:`~deglib.graph.DynamicExplorationGraph.explore`.
-
-Single Vertex Exploration
-^^^^^^^^^^^^^^^^^^^^^^^^^
+Explore the neighborhood of existing indexed vertices without passing a query vector using :meth:`~deglib.graph.DynamicExplorationGraph.explore`:
 
 .. code-block:: python
 
-   # Explore the graph starting from vertex ID 42
-   exp_res = graph.explore(
-       entry_external_label=42,
-       k=10,
-       eps_or_ef=0.1,
-       include_entry=False,  # exclude the start vertex itself
-   )
+   # Explore starting from vertex label 42
+   exp = graph.explore(entry_external_label=42, k=10, eps_or_ef=0.1, include_entry=False)
+   print("Explored neighbors:", exp.indices)
 
-   print("Exploration results from vertex 42:", exp_res.indices)
+   # Batch exploration across multiple entry labels
+   entry_ids = np.array([42, 100, 250], dtype=np.uint32)
+   batch_exp = graph.explore(entry_ids, k=10, eps_or_ef=0.1, threads=0)
 
-Batch Exploration
-^^^^^^^^^^^^^^^^^
-
-Pass a 1D array or list of entry labels to explore multiple neighborhoods concurrently:
-
-.. code-block:: python
-
-   entry_ids = np.array([42, 100, 250, 777], dtype=np.uint32)
-
-   # Returns SearchResults with 2D arrays of shape (4, 10)
-   batch_exp = graph.explore(
-       entry_ids,
-       k=10,
-       eps_or_ef=0.1,
-       threads=4,
-   )
-   batch_neighbors, batch_dists = batch_exp.indices, batch_exp.distances
-
----
-
-Neighbor Retrieval & Topology Inspection
-----------------------------------------
-
-Directly access the raw outgoing edges of any indexed vertex:
-
-.. code-block:: python
-
-   # Single vertex: returns a Python list of neighbor external labels
+   # Direct outgoing edges (single vertex -> list[int], batch -> 2D uint32 array)
    neighbors = graph.get_neighbors(42)
-   print(f"Vertex 42 has {len(neighbors)} neighbors: {neighbors}")
+   batch_edges = graph.get_neighbors(entry_ids, threads=2)
 
-   # Batch lookup: returns a 2D NumPy array of shape (N, edges_per_vertex)
-   query_labels = np.array([10, 20, 30], dtype=np.uint32)
-   batch_edges = graph.get_neighbors(query_labels, threads=2)
-   print("Batch neighbor table shape:", batch_edges.shape)
-
-Path Reachability
-^^^^^^^^^^^^^^^^^
-
-Check whether a directed path exists between two vertices in the graph:
-
-.. code-block:: python
-
+   # Check directed reachability between vertices
    path, distances = graph.has_path(from_external_labels=[42], to_external_label=100)
-   print(f"Path from 42 to 100 (length {len(path)}):", path)
 
----
+Standalone Re-Ranking
+---------------------
 
-Re-Ranking
-----------
-
-In two-stage retrieval pipelines, a fast preliminary search provides a pool of candidate IDs that can be re-ranked with exact distances using :func:`deglib.search.rerank`:
+To re-score an arbitrary pool of candidate indices outside of :class:`~deglib.search.Searcher`, use :func:`deglib.search.rerank`:
 
 .. code-block:: python
 
-   import deglib
-
-   candidate_pool = np.random.randint(0, graph.size(), size=(10, 50), dtype=np.uint32)
-   dataset = np.random.randn(graph.size(), dim).astype(np.float32)
-
-   # Re-rank top 10 from the 50 candidates per query
    top_indices, top_distances = deglib.search.rerank(
        metric=deglib.Metric.FP32_L2,
        queries=queries[:10],
        candidate_indices=candidate_pool,
-       base_vectors=dataset,
+       base_vectors=data,
        k_top=10,
        return_distances=True,
    )

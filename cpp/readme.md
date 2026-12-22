@@ -1,8 +1,8 @@
 # deglib: C++ Library for Dynamic Exploration Graphs
 
-`deglib` is a high-performance, header-only C++20 library implementing the **Dynamic Exploration Graph (DEG)** and its continuous refinement algorithms for Approximate Nearest Neighbor Search (ANNS).
+`deglib` is a header-only C++20 library implementing the **Dynamic Exploration Graph (DEG)** for Approximate Nearest Neighbor Search (ANNS).
 
-It supports both static and dynamic streaming datasets through incremental extension, continuous edge optimization, and vertex deletion with state-of-the-art recall vs. QPS trade-offs.
+It supports both static and dynamic streaming datasets via incremental insertion, continuous edge optimization, and vertex deletion.
 
 ---
 
@@ -13,9 +13,9 @@ It supports both static and dynamic streaming datasets through incremental exten
   - `deglib::graph::SizeBoundedGraph`: Preallocated fixed-capacity graph for maximum build throughput.
   - `deglib::graph::DynamicGraph`: Chunk-allocated dynamic graph supporting arbitrary growth and shrinkage.
   - `deglib::graph::ReadOnlyGraph`: Compact, memory-efficient graph optimized for read-only ANNS search queries.
-- **Multi-Threaded Builder**: `deglib::builder::EvenRegularGraphBuilder` with lock-free batch scheduling and customizable optimization profiles (`StreamingData`, `LowLID`, `HighLID`).
+- **Builder**: `deglib::builder::EvenRegularGraphBuilder` with multi-threaded batch construction (`LowLID`, `HighLID`) and single-threaded streaming mode (`StreamingData`).
 - **Hardware-Accelerated SIMD**:
-  - Hand-optimized AVX-512, AVX2, and VNNI vector kernels with automatic runtime/compiler dispatch and Scalar fallback.
+  - AVX-512, AVX2, and VNNI vector kernels with runtime dispatch and Scalar fallback.
   - Metrics: `FP32_L2`, `FP32_InnerProduct`, `FP16_L2`, `FP16_InnerProduct`, `Uint8_L2`, `Uint8_InnerProduct`, `Uint8_L1`, `Int8_InnerProduct`, `Uint7_L2`, `Uint7_InnerProduct`, `Uint4_L2`, `Uint4_InnerProduct`, `Uint4_L1`, `Int4_InnerProduct`, and `EVP_InnerProduct`.
 - **Graph Optimization & Diagnostics**:
   - Topology pruning (`prune_worst_edges`, `prune_non_mrng_edges`).
@@ -26,7 +26,9 @@ It supports both static and dynamic streaming datasets through incremental exten
 
 ## Quickstart (C++20)
 
-Below is an example demonstrating how to build an index from data and query nearest neighbors in a few lines of C++20 using `deglib`:
+`deglib` is header-only: add `cpp/deglib/include` to your include path and compile with C++20 (e.g., `-std=c++20 -O3 -march=native` on GCC/Clang or `/std:c++20 /O2 /arch:AVX2` on MSVC).
+
+Below is an example demonstrating how to build an index from data and query nearest neighbors:
 
 ```cpp
 #include <deglib/deglib.h>
@@ -111,9 +113,9 @@ auto dynamic_graph = deglib::load_dynamic_graph("index.deg", /*chunk_size=*/1024
 auto mutable_graph = deglib::load_mutable_graph("index.deg", /*new_max_size=*/10000);
 ```
 
-### High-Throughput Batch Search & Parallel Exploration
+### Batch Search & Parallel Exploration
 
-`DynamicExplorationGraph` provides zero-allocation batch operations for production query serving:
+`DynamicExplorationGraph` provides batch operations writing directly into caller-allocated buffers:
 
 ```cpp
 const size_t num_queries = 1000;
@@ -166,7 +168,7 @@ auto explore_res = graph.explore_batch(
 graph.optimize(/*sample_count=*/50, /*k=*/100, /*ef=*/200);
 ```
 
-### High-Performance Searcher Pipeline
+### Searcher Pipeline
 
 `deglib::search::Searcher` provides a specialized query execution pipeline supporting entry vertex optimization, optional on-the-fly query quantization, exact candidate reranking, and multithreaded batch search with unified exploration parameter `eps_or_ef`:
 
@@ -217,7 +219,7 @@ cmake --preset macos-clang-avx2
 ```
 
 > **Tip (Fast Development / Test-Only Configuration):**  
-> By default, both benchmarks (`ENABLE_BENCHMARKS=ON`) and tests (`ENABLE_TESTING=ON`) are compiled. To skip compiling the heavy benchmark suites and drastically speed up configure and build times during development, disable benchmarks:
+> By default, both benchmarks (`ENABLE_BENCHMARKS=ON`) and tests (`ENABLE_TESTING=ON`) are compiled. Disable benchmarks to speed up configure and build times during development:
 > ```bash
 > cmake --preset windows-msvc-avx2 -DENABLE_BENCHMARKS=OFF
 > ```
