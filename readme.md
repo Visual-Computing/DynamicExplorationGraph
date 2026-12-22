@@ -1,6 +1,6 @@
 <h1 align="center">Dynamic Exploration Graph (DEG)</h1>
 <div align="center">
-Approximate nearest neighbor and exploratory graph search library with dynamic updates and quantization (<a href="https://doi.org/10.1007/978-981-96-2054-8_25">MMM '25</a>, <a href="https://doi.org/10.1145/3652583.3658117">ICMR '24</a>).
+Approximate nearest neighbor and exploratory graph search library with dynamic updates and quantization.
 </div>
 <br/>
 
@@ -111,7 +111,6 @@ DynamicExplorationGraph/
 ├── cpp/          # C++20 header-only library, CMake presets, tests & benchmarks
 ├── python/       # Python bindings (deglib), pytest suite & wheel build config
 ├── examples/     # Runnable Python examples (acorn, graph_2d, knng, mips, static_data, vibe, dynamic_data, sliding_window)
-├── java/         # Java implementation & benchmarks
 └── docs/         # Sphinx / ReadTheDocs documentation
 ```
 

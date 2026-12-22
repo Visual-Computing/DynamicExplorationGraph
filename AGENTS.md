@@ -16,7 +16,7 @@
 
 ## Project Overview
 
-This repository contains implementations in C++, Java, and Python for a Dynamic Exploration Graph algorithm.
+This repository contains implementations in C++ and Python for a Dynamic Exploration Graph algorithm.
 
 ### Directory Structure
 
@@ -25,7 +25,6 @@ DynamicExplorationGraph/
 ├── cpp/          # C++ Header-only library + Tests + Benchmarks
 ├── python/       # Python Bindings, Tests, setup.py
 ├── examples/     # Example projects (knng, dynamic_data, static_data)
-├── java/         # Java implementation
 ├── docs/         # Documentation (see docs/python_metric_quantization_matrix.md for Python metric/quant rules)
 └── readme.md     # Main README
 ```
