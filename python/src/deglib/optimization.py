@@ -68,7 +68,7 @@ def presort(
         1D ``uint32`` array of sorted dataset indices of length ``N``.
 
     See Also:
-        :func:`deglib.build`: High-level graph build with ``presort=True``.
+        :func:`deglib.build <deglib.builder.build>`: High-level graph build with ``presort=True``.
         :func:`deglib.optimization.prune_non_mrng_edges`: Low-level MRNG edge pruning.
         :func:`deglib.optimization.prune_worst_edges`: Low-level worst-edge pruning.
     """

@@ -576,21 +576,21 @@ namespace deglib::distances {
 
 /// Supported distance metrics
 enum class Metric {
-    FP32_L2,           ///< Single-precision Euclidean L2 distance
-    FP32_InnerProduct, ///< Single-precision Inner Product distance (1 - <a, b>)
-    Uint8_L2,          ///< Unsigned 8-bit integer L2 distance
-    Uint8_InnerProduct,///< Unsigned 8-bit integer Inner Product distance
-    FP16_L2,           ///< Half-precision FP16 Euclidean L2 distance
-    FP16_InnerProduct, ///< Half-precision FP16 Inner Product distance
-    EVP_InnerProduct,  ///< Equi-Voronoi Polytopes (EVP, 1-bit / ternary) Inner Product
-    Int8_InnerProduct, ///< Signed 8-bit integer Inner Product distance
-    Int8_L2,           ///< Signed 8-bit integer L2 distance
-    Uint4_L2,          ///< Unsigned 4-bit integer L2 distance (packed 2 per byte)
-    Uint4_InnerProduct,///< Unsigned 4-bit integer Inner Product distance (packed 2 per byte)
-    Int4_L2,           ///< Signed 4-bit integer L2 distance (packed 2 per byte)
-    Int4_InnerProduct, ///< Signed 4-bit integer Inner Product distance (packed 2 per byte)
-    UInt7_L2,          ///< Unsigned 7-bit integer L2 distance in [0, 127]
-    UInt7_InnerProduct ///< Unsigned 7-bit integer Inner Product distance in [0, 127]
+    FP32_L2,            ///< Single-precision Euclidean L2 distance
+    FP32_InnerProduct,  ///< Single-precision Inner Product distance (1 - <a, b>)
+    Uint8_L2,           ///< Unsigned 8-bit integer L2 distance
+    Uint8_InnerProduct, ///< Unsigned 8-bit integer Inner Product distance
+    Uint8_L1,           ///< Unsigned 8-bit integer Manhattan L1 distance
+    FP16_L2,            ///< Half-precision FP16 Euclidean L2 distance
+    FP16_InnerProduct,  ///< Half-precision FP16 Inner Product distance
+    EVP_InnerProduct,   ///< Equi-Voronoi Polytopes (EVP, ternary bit-packed) Inner Product
+    Int8_InnerProduct,  ///< Signed 8-bit integer Inner Product distance
+    Uint4_L2,           ///< Unsigned 4-bit integer L2 distance (packed 2 per byte)
+    Uint4_InnerProduct, ///< Unsigned 4-bit integer Inner Product distance (packed 2 per byte)
+    Uint4_L1,           ///< Unsigned 4-bit integer Manhattan L1 distance (packed 2 per byte)
+    Int4_InnerProduct,  ///< Signed 4-bit integer Inner Product distance (packed 2 per byte)
+    Uint7_L2,           ///< Unsigned 7-bit integer L2 distance in [0, 127]
+    Uint7_InnerProduct  ///< Unsigned 7-bit integer Inner Product distance in [0, 127]
 };
 
 /// Represents a vector feature space (dimensionality, metric, byte layout, and SIMD kernel)
@@ -1505,20 +1505,6 @@ public:
     static std::unique_ptr<ScalarQuantizerInt8> deserialize(std::istream& is);
 };
 
-/// Per-dimension symmetric signed int8 scalar quantization
-class ScalarQuantizerInt8PerDim : public FeatureTransformation {
-public:
-    explicit ScalarQuantizerInt8PerDim(uint32_t dim);
-    std::span<const float> abs_maxs() const noexcept;
-    std::span<const float> scales() const noexcept;
-    void fit(std::span<const float> data, float quantile = 1.0f);
-    void fit(std::span<const uint16_t> data_fp16, float quantile = 1.0f);
-    void transform_database(std::span<const float> in, std::span<std::byte> out) const override;
-    void transform_query(std::span<const float> in, std::span<std::byte> out) const override;
-    void serialize(std::ostream& os) const override;
-    static std::unique_ptr<ScalarQuantizerInt8PerDim> deserialize(std::istream& is);
-};
-
 /// Asymmetric unsigned uint8 scalar quantization
 class ScalarQuantizerUint8 : public FeatureTransformation {
 public:
@@ -1534,26 +1520,11 @@ public:
     static std::unique_ptr<ScalarQuantizerUint8> deserialize(std::istream& is);
 };
 
-/// Per-dimension asymmetric unsigned uint8 scalar quantization
-class ScalarQuantizerUint8PerDim : public FeatureTransformation {
-public:
-    explicit ScalarQuantizerUint8PerDim(uint32_t dim);
-    std::span<const float> mins() const noexcept;
-    std::span<const float> maxs() const noexcept;
-    std::span<const float> scales() const noexcept;
-    void fit(std::span<const float> data, float quantile = 1.0f);
-    void fit(std::span<const uint16_t> data_fp16, float quantile = 1.0f);
-    void transform_database(std::span<const float> in, std::span<std::byte> out) const override;
-    void transform_query(std::span<const float> in, std::span<std::byte> out) const override;
-    void serialize(std::ostream& os) const override;
-    static std::unique_ptr<ScalarQuantizerUint8PerDim> deserialize(std::istream& is);
-};
-
 /// Asymmetric 4-bit unsigned (uint4, packed 2 per byte), signed (int4, packed 2 per byte),
 /// and 7-bit unsigned (uint7 in [0, 127]) scalar quantizers are also provided:
 /// - ScalarQuantizerUint4
 /// - ScalarQuantizerInt4
-/// - ScalarQuantizerUInt7
+/// - ScalarQuantizerUint7
 
 /// Half-precision IEEE 754 float16 cast transformation
 class ScalarQuantizerFP16 : public FeatureTransformation {

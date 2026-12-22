@@ -45,9 +45,9 @@ cd examples/mips/
 uv sync
 ```
 
-> **Note:** `uv sync` automatically compiles the latest `deglib` C++ pybind11 extension from `../../python` into the local environment.
+> **Note:** `uv sync` automatically compiles the latest `deglib` C++ nanobind extension from `../../python` into the local environment.
 
-If C++ code or pybind11 bindings were modified, force rebuilding the extension:
+If C++ code or nanobind bindings were modified, force rebuilding the extension:
 ```bash
 uv sync --reinstall-package deglib
 ```

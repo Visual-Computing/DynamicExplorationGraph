@@ -765,7 +765,7 @@ class DynamicExplorationGraph:
         Parameters
         ----------
         metric : Metric or str
-            Target distance metric (e.g. ``Metric.FP32_InnerProduct``, ``Metric.Int8_L2``).
+            Target distance metric (e.g. ``Metric.FP32_InnerProduct``, ``Metric.Uint7_L2``).
         threads : int, default=0
             Number of worker threads for calibration, feature transformation, and
             edge-weight recomputation on mutable graphs (``0`` = all available cores).
@@ -979,7 +979,7 @@ class DynamicExplorationGraph:
         order : Sequence[int] or np.ndarray
             1D permutation of all external vertex labels in the graph, where
             ``order[new_internal_index]`` is the external label placed at
-            ``new_internal_index`` (e.g. the output of :func:`deglib.presort`).
+            ``new_internal_index`` (e.g. the output of :func:`deglib.presort <deglib.optimization.presort>`).
 
         Returns
         -------
@@ -1134,7 +1134,7 @@ def compress(
         - ``"4bit"``: ``Uint4_L2`` on L2 and ``cosine``/``normalized`` graphs; ``Int4_InnerProduct``
           on unnormalized ``InnerProduct`` graphs (avoids ``d+1`` ``MipsTransform`` overhead).
         - ``"2bit"`` (also ``"evp"``): ``EVP_InnerProduct`` (always InnerProduct).
-        - Explicit ``Metric`` or metric string (e.g. ``"Int8_L2"``, ``Metric.Uint8_L2``).
+        - Explicit ``Metric`` or metric string (e.g. ``"Uint7_L2"``, ``Metric.Uint8_L2``).
     threads : int, default=0
         Number of worker threads used during quantization (``0`` = all CPU cores).
 

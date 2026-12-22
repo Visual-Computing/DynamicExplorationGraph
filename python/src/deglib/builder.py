@@ -384,8 +384,8 @@ def build(
     deglib.builder.GraphBuilder : Low-level incremental/streaming graph builder.
     deglib.graph.create_empty : Create an empty fixed-capacity mutable graph.
     deglib.graph.create_dynamic_empty : Create an empty chunked mutable graph.
-    deglib.presort : Standalone FLAS 1D pre-sorting.
-    deglib.compress : Post-build graph quantization.
+    deglib.optimization.presort : Standalone FLAS 1D pre-sorting.
+    deglib.graph.compress : Post-build graph quantization.
     """
     if not isinstance(data, np.ndarray) or data.ndim != 2:
         raise InvalidShapeException(f"data must be a 2D numpy array, got {getattr(data, 'shape', type(data))}")

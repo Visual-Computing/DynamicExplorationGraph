@@ -62,7 +62,8 @@ class RecallTable:
     """
     Single-mode calibration table mapping target recall@k levels to ``ef`` or ``eps`` parameters.
 
-    Created by :meth:`DynamicExplorationGraph.to_recall_table`, :meth:`DynamicExplorationGraph.to_recall_tables`,
+    Created by :meth:`~deglib.graph.DynamicExplorationGraph.to_recall_table`,
+    :meth:`~deglib.graph.DynamicExplorationGraph.to_recall_tables`,
     :meth:`Searcher.to_recall_table`, or :meth:`Searcher.to_recall_tables`.
     """
 
@@ -126,7 +127,7 @@ class ParetoLine:
     """
     Unified recall-latency Pareto frontier combining one or more calibrated :class:`RecallTable` curves.
 
-    Created by :meth:`DynamicExplorationGraph.to_pareto_line` or :meth:`Searcher.to_pareto_line`.
+    Created by :meth:`~deglib.graph.DynamicExplorationGraph.to_pareto_line` or :meth:`Searcher.to_pareto_line`.
     """
 
     def __init__(self, pareto_line_cpp: cpp_search.ParetoLine):
@@ -712,8 +713,8 @@ def reranker(
 
     See Also
     --------
-    deglib.Reranker : Low-level reranker class.
-    deglib.DynamicExplorationGraph.to_reranker : Low-level graph-to-reranker conversion.
+    deglib.search.Reranker : Low-level reranker class.
+    deglib.graph.DynamicExplorationGraph.to_reranker : Low-level graph-to-reranker conversion.
     deglib.search.rerank : Stateless candidate reranking helper.
     """
     base_metric = Metric(int(graph.get_metric()))
@@ -782,8 +783,8 @@ def reranker_with_data(
 
     See Also
     --------
-    deglib.Reranker : Low-level reranker class.
-    deglib.DynamicExplorationGraph.to_reranker : Low-level graph-to-reranker conversion.
+    deglib.search.Reranker : Low-level reranker class.
+    deglib.graph.DynamicExplorationGraph.to_reranker : Low-level graph-to-reranker conversion.
     deglib.search.rerank : Stateless candidate reranking helper.
     """
     arr = np.asarray(data)
@@ -932,9 +933,9 @@ def searcher(
     Parameters
     ----------
     graph : DynamicExplorationGraph
-        Backing exploration graph (usually a ``ReadOnlyGraph`` returned by :func:`deglib.build`).
+        Backing exploration graph (usually returned by :func:`deglib.build <deglib.builder.build>`).
     compress : {"32bit", "16bit", "8bit", "4bit", "2bit", "auto"} or Metric or str, optional
-        Optional compression target applied via :func:`deglib.compress` before wrapping in a
+        Optional compression target applied via :func:`deglib.compress <deglib.graph.compress>` before wrapping in a
         ``Searcher``:
 
         - ``None``: Use ``graph`` as-is without re-quantizing.
@@ -950,13 +951,13 @@ def searcher(
         Optional reranker for two-stage candidate re-scoring:
 
         - ``None`` / ``False``: No reranking.
-        - ``Reranker``: Prebuilt reranker (from :func:`deglib.reranker` or
-          :func:`deglib.reranker_with_data`).
+        - ``Reranker``: Prebuilt reranker (from :func:`deglib.reranker <deglib.search.reranker>` or
+          :func:`deglib.reranker_with_data <deglib.search.reranker_with_data>`).
         - ``True``: Automatically extracts a ``"16bit"`` reranker from ``graph`` before
           compression (requires ``graph`` to use an uncompressed ``FP32`` or ``FP16`` metric).
         - ``str`` or ``Metric`` (e.g. ``"8bit"``, ``"16bit"``, ``"32bit"``, ``Metric.Uint8_L2``):
           Automatically builds a reranker with that precision from ``graph`` via
-          :func:`deglib.reranker` before compression.
+          :func:`deglib.reranker <deglib.search.reranker>` before compression.
     optimize : bool, default=True
         If ``True``, runs ``searcher.optimize(threads=threads)`` (cache-adaptive e-means routing
         entry points and prefetch tuning). Pass ``optimize=False`` to call ``searcher.optimize(...)`` with
@@ -971,8 +972,8 @@ def searcher(
 
     See Also
     --------
-    deglib.Searcher : Low-level searcher class.
-    deglib.DynamicExplorationGraph.to_searcher : Low-level graph-to-searcher conversion.
+    deglib.search.Searcher : Low-level searcher class.
+    deglib.graph.DynamicExplorationGraph.to_searcher : Low-level graph-to-searcher conversion.
     deglib.search.RecallTable : Calibration table mapping target recall to ``ef``/``eps``.
     deglib.search.ParetoLine : Unified recall-latency Pareto frontier.
     deglib.search.Filter : External-label filter for constrained search.

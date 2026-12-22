@@ -29,7 +29,7 @@ Query a graph directly with :meth:`~deglib.graph.DynamicExplorationGraph.search`
 Searcher & Two-Stage Reranking
 ------------------------------
 
-For production serving, wrap the graph with :func:`deglib.searcher`. It converts the graph to a compact read-only layout, tunes entry-point routing and prefetching, and optionally combines a compressed search graph with a higher-precision reranker:
+For production serving, wrap the graph with :func:`deglib.searcher <deglib.search.searcher>`. It converts the graph to a compact read-only layout, tunes entry-point routing and prefetching, and optionally combines a compressed search graph with a higher-precision reranker:
 
 .. code-block:: python
 
@@ -46,7 +46,7 @@ For production serving, wrap the graph with :func:`deglib.searcher`. It converts
        return_distances=True,
    )
 
-If your graph is already quantized (so FP32 vectors aren't stored inside it), attach a reranker from external vectors via :func:`deglib.reranker_with_data`:
+If your graph is already quantized (so FP32 vectors aren't stored inside it), attach a reranker from external vectors via :func:`deglib.reranker_with_data <deglib.search.reranker_with_data>`:
 
 .. code-block:: python
 

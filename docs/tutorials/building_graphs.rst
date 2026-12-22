@@ -6,7 +6,7 @@ This guide covers building, compressing, incrementally updating, saving, and loa
 Quick Build
 -----------
 
-For most datasets, build a graph directly from a 2D NumPy array with :func:`deglib.build`:
+For most datasets, build a graph directly from a 2D NumPy array with :func:`deglib.build <deglib.builder.build>`:
 
 .. code-block:: python
 
@@ -122,7 +122,7 @@ All targets support adding and removing vertices; :class:`~deglib.builder.Optimi
      - Best Used For
    * - ``OptimizationTarget.Auto``
      - Automatic
-     - Default in :func:`deglib.build`. Predicts ``LowLID`` vs. ``StreamingData`` from dataset geometry.
+     - Default in :func:`deglib.build <deglib.builder.build>`. Predicts ``LowLID`` vs. ``StreamingData`` from dataset geometry.
    * - ``OptimizationTarget.LowLID``
      - Yes
      - Default in :class:`~deglib.builder.GraphBuilder`. Standard datasets with low Local Intrinsic Dimensionality (LID :math:`\le` 15).
@@ -178,11 +178,11 @@ All graphs in ``deglib`` are instances of :class:`~deglib.graph.DynamicExplorati
      - Creation / Loading
      - Use Case
    * - **Read-Only**
-     - :func:`deglib.load_graph`, :meth:`~deglib.graph.DynamicExplorationGraph.to_readonly`
+     - :func:`deglib.load_graph <deglib.graph.load_readonly_graph>`, :meth:`~deglib.graph.DynamicExplorationGraph.to_readonly`
      - Immutable, lowest memory footprint, fastest serving.
    * - **Fixed-Capacity Mutable**
      - :func:`~deglib.graph.create_empty`, :func:`~deglib.graph.load_mutable_graph`
-     - Pre-allocated capacity when maximum vector count is known (returned by :func:`deglib.build`).
+     - Pre-allocated capacity when maximum vector count is known (returned by :func:`deglib.build <deglib.builder.build>`).
    * - **Dynamic Mutable**
      - :func:`~deglib.graph.create_dynamic_empty`, :func:`~deglib.graph.load_dynamic_graph`
      - Grows in chunks (e.g. 1024 vertices) for open-ended streaming data.

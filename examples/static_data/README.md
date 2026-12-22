@@ -15,7 +15,7 @@ This example project demonstrates how to download paper datasets from `readme.md
 
 ## Prerequisites: Building the Python Library (`deglib`)
 
-The `deglib` Python library contains C++ pybind11 bindings (`deglib_cpp`). 
+The `deglib` Python library contains C++ nanobind bindings (`deglib_cpp`). 
 
 Since `pyproject.toml` references `deglib` locally (`path = "../../python"`), running `uv sync` automatically copies the C++ sources from `cpp/`, invokes CMake, and compiles/installs the latest `deglib` C++ bindings into the local environment:
 
@@ -23,7 +23,7 @@ Since `pyproject.toml` references `deglib` locally (`path = "../../python"`), ru
 # Install dependencies & compile latest deglib C++ bindings
 uv sync
 
-# If C++ code or pybind11 bindings were modified, force rebuilding the extension:
+# If C++ code or nanobind bindings were modified, force rebuilding the extension:
 uv sync --reinstall-package deglib
 ```
 
